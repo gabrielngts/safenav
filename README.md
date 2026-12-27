@@ -10,13 +10,22 @@ Navegador simples para Windows, só para ver vídeo. Sem anúncio, sem pop-up, s
 2. Clique com o botão direito no arquivo e escolha **Executar com o PowerShell**.
 3. Na primeira vez ele baixa o que precisa, leva alguns segundos e abre sozinho.
 
-Precisa de Windows 10 ou 11.
+## Compatibilidade
+
+| Windows | Funciona? | O que precisa |
+|---|---|---|
+| 10 e 11 | Sim, direto | Nada |
+| 8.1 | Sim | Motor WebView2 109 (o SafeNav oferece instalar) |
+| 7 SP1 e 8 | Sim | .NET 4.8 e PowerShell 5.1 (o SafeNav avisa e abre as páginas da Microsoft) e o motor WebView2 109 |
+
+No Windows 7, 8 e 8.1 a Microsoft parou o motor na versão 109 (2023). Por isso o SafeNav usa a biblioteca dessa época, que funciona nos sistemas antigos e nos novos. Nos antigos o motor não recebe mais atualização de segurança.
 
 ## O que ele baixa (só na primeira vez)
 
 Tudo vai para a pasta `SafeNav-dados`, ao lado do arquivo:
 
-- **WebView2**: as DLLs oficiais da Microsoft, do nuget.org, com o hash conferido.
+- **WebView2**: as DLLs oficiais da Microsoft (versão 1.0.1518.46), do nuget.org, com o hash conferido.
+- **Motor WebView2**: só se faltar (Windows 7/8). O SafeNav pergunta antes, confere a assinatura da Microsoft e mostra o instalador.
 - **Lista de bloqueio**: um arquivo de texto ([HaGeZi](https://github.com/hagezi/dns-blocklists)), atualizado a cada 3 dias.
 
 Nenhum `.exe` é baixado nem executado. Para remover, apague o `SafeNav.ps1` e a pasta `SafeNav-dados`.

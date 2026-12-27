@@ -2,6 +2,7 @@
 # Codigo aberto (licenca MIT): https://github.com/gabrielngts/safenav
 #
 # Como abrir: botao direito neste arquivo > "Executar com o PowerShell".
+# Funciona no Windows 7 SP1, 8, 8.1, 10 e 11 (no 7 e no 8 o motor da Microsoft para na versao 109).
 # Na 1a vez ele baixa, para a pasta SafeNav-dados ao lado deste arquivo:
 #   - as DLLs oficiais do WebView2 (Microsoft, via nuget.org, hash conferido)
 #   - as listas de bloqueio (texto, HaGeZi no GitHub)
@@ -13,17 +14,33 @@ $BLOQUEAR = @()   # dominios a mais para bloquear. Ex.: @('anuncio.com')
 $PERMITIR = @()   # dominios que nunca bloqueia.   Ex.: @('meuplayer.com')
 # ==========================================================================
 
+Add-Type -AssemblyName System.Windows.Forms
+
+# Windows 7 vem com PowerShell 2 e .NET 3.5, que nao carregam o WebView2. Ai so da para avisar.
+$net = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue).Release
+if ($PSVersionTable.PSVersion.Major -lt 3 -or $net -lt 378389) {
+  $r = [Windows.Forms.MessageBox]::Show("Este Windows precisa de duas atualizacoes gratuitas da Microsoft:`n`n" +
+    "1. .NET Framework 4.8`n2. PowerShell 5.1 (Windows Management Framework 5.1)`n`nAbrir as paginas oficiais de download?",
+    'SafeNav', 'YesNo', 'Information')
+  if ($r -eq 'Yes') {
+    Start-Process 'https://dotnet.microsoft.com/download/dotnet-framework/net48'
+    Start-Process 'https://www.microsoft.com/download/details.aspx?id=54616'
+  }
+  exit
+}
+
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.IO.Compression.FileSystem
+Add-Type -AssemblyName System.Drawing, System.IO.Compression.FileSystem
 
 $Pasta    = Join-Path $PSScriptRoot 'SafeNav-dados'
-$Lib      = Join-Path $Pasta 'webview2'
+$Lib      = Join-Path $Pasta 'webview2-1.0.1518.46'
 $ListaArq = Join-Path $Pasta 'bloqueio.txt'
 $Sessao   = Join-Path $env:TEMP ('SafeNav-' + [Guid]::NewGuid().ToString('N'))   # apagada ao fechar
 
-$SdkVersao = '1.0.4370.26'
-$SdkHash   = '1C0DACAC84B70109B3FD42F90C53A0BA942ABC3A87590D7A4E0CCD86E4A06CF4'
+# SDK de jan/2023: o mais novo que conversa com o motor 109 (ultimo do Windows 7/8). Roda com .NET 4.5.
+$SdkVersao = '1.0.1518.46'
+$SdkHash   = '63020B2D569D09A2098AE1CA20DD4CC281885F794AA00FC8812C6AB52DD49618'
 $Listas = @(
   'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt',
   'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt',
@@ -93,17 +110,19 @@ function Baixar($url, $arquivo) {
 try {
   New-Item -ItemType Directory -Force $Pasta | Out-Null
   Remove-Item "$env:TEMP\SafeNav-*" -Recurse -Force -ErrorAction SilentlyContinue   # sobra de sessao que caiu
+  Remove-Item "$Pasta\webview2" -Recurse -Force -ErrorAction SilentlyContinue         # versao antiga do SafeNav
 
   # DLLs do WebView2 (pacote oficial da Microsoft no nuget.org)
   if (-not (Test-Path "$Lib\Microsoft.Web.WebView2.WinForms.dll")) {
     Status 'Baixando o WebView2 (Microsoft)...'
     $zip = "$Pasta\webview2.zip"
     Baixar "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$SdkVersao/microsoft.web.webview2.$SdkVersao.nupkg" $zip
-    if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $SdkHash) { Remove-Item $zip; throw 'O arquivo baixado nao confere (hash). Nada foi usado.' }
+    $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($zip))) -replace '-', ''
+    if ($hash -ne $SdkHash) { Remove-Item $zip; throw 'O arquivo baixado nao confere (hash). Nada foi usado.' }
     $tmp = "$Pasta\webview2-tmp"
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)
     New-Item -ItemType Directory -Force $Lib | Out-Null
-    Copy-Item "$tmp\lib\net462\Microsoft.Web.WebView2.Core.dll", "$tmp\lib\net462\Microsoft.Web.WebView2.WinForms.dll" $Lib
+    Copy-Item "$tmp\lib\net45\Microsoft.Web.WebView2.Core.dll", "$tmp\lib\net45\Microsoft.Web.WebView2.WinForms.dll" $Lib
     foreach ($a in 'x64', 'x86', 'arm64') {
       New-Item -ItemType Directory -Force "$Lib\$a" | Out-Null
       Copy-Item "$tmp\runtimes\win-$a\native\WebView2Loader.dll" "$Lib\$a"
@@ -136,12 +155,24 @@ Add-Type -Path "$Lib\Microsoft.Web.WebView2.Core.dll"
 Add-Type -Path "$Lib\Microsoft.Web.WebView2.WinForms.dll"
 [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::SetLoaderDllFolderPath("$Lib\$Arq")
 
-# O motor (WebView2 Runtime) ja vem no Windows 10/11. Se faltar, so avisa: nada e instalado escondido.
-try { $null = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::GetAvailableBrowserVersionString() }
-catch {
-  Erro 'Falta o Microsoft Edge WebView2 Runtime. Vou abrir a pagina oficial da Microsoft para voce instalar.'
-  Start-Process 'https://developer.microsoft.com/microsoft-edge/webview2/'
-  exit
+# O motor (WebView2 Runtime) ja vem no Windows 10/11. No 7/8 ou se faltar: pergunta e instala o oficial, com a janela visivel.
+function Tem-Motor { try { [void][Microsoft.Web.WebView2.Core.CoreWebView2Environment]::GetAvailableBrowserVersionString(); $true } catch { $false } }
+if (-not (Tem-Motor)) {
+  $r = [Windows.Forms.MessageBox]::Show("Falta o motor do navegador (Microsoft Edge WebView2 Runtime, gratis).`n`nBaixar e instalar agora do site da Microsoft?", 'SafeNav', 'YesNo', 'Question')
+  if ($r -ne 'Yes') { exit }
+  try {
+    $exe = "$Pasta\MicrosoftEdgeWebview2Setup.exe"
+    Baixar 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' $exe
+    $assinatura = Get-AuthenticodeSignature $exe
+    if ($assinatura.Status -ne 'Valid' -or $assinatura.SignerCertificate.Subject -notmatch 'Microsoft') { throw 'o instalador baixado nao tem assinatura da Microsoft.' }
+    Start-Process $exe -ArgumentList '/install' -Wait
+    Remove-Item $exe -ErrorAction SilentlyContinue
+  } catch { Erro ("Nao consegui instalar o motor: " + $_.Exception.Message) }
+  if (-not (Tem-Motor)) {
+    Erro 'O motor nao foi instalado. Vou abrir a pagina oficial da Microsoft.'
+    Start-Process 'https://developer.microsoft.com/microsoft-edge/webview2/'
+    exit
+  }
 }
 
 # ============================== bloqueio ==============================
@@ -366,8 +397,9 @@ function Iniciar {
   $argumentos = '--disable-background-networking --disable-sync --no-pings --force-webrtc-ip-handling-policy=disable_non_proxied_udp'
   if ($PROXY) { $argumentos += " --proxy-server=$PROXY" }
   # O construtor so tem parametros opcionais; [NullString] passa nulo de verdade (o PowerShell trocaria $null por '')
-  $opcoes = [Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions]::new($argumentos, [NullString]::Value, [NullString]::Value, $false, $null)
-  $script:Ambiente = Esperar ([Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync([NullString]::Value, $Sessao, $opcoes))
+  $nulo = [NullString]::Value
+  $opcoes = New-Object Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions -ArgumentList $argumentos, $nulo, $nulo, $false
+  $script:Ambiente = Esperar ([Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync($nulo, $Sessao, $opcoes))
   $controle = $Ambiente.CreateCoreWebView2ControllerOptions()
   $controle.IsInPrivateModeEnabled = $true
   $null = Esperar ($Web.EnsureCoreWebView2Async($Ambiente, $controle))
@@ -378,7 +410,6 @@ function Iniciar {
   $core.Settings.IsPasswordAutosaveEnabled = $false
   $core.Settings.IsGeneralAutofillEnabled = $false
   $core.Settings.AreDefaultScriptDialogsEnabled = $false
-  $core.Profile.PreferredTrackingPreventionLevel = 'Strict'
   $core.Profile.PreferredColorScheme = 'Dark'
   $null = Esperar ($core.AddScriptToExecuteOnDocumentCreatedAsync($Protecao))
 
@@ -400,16 +431,14 @@ function Iniciar {
     }
   })
 
-  # 3. Redirecionamento para anuncio e acesso a arquivos do PC: barrados
+  # 3. So endereco web: arquivo do PC, programa externo (ms-store:, magnet:...) e redirecionamento para anuncio sao barrados
   $core.add_NavigationStarting({
     param($s, $e)
-    if ($e.Uri -match '^(file|ms-[a-z-]+|javascript):' -or (Bloqueado (Host-De $e.Uri))) { $e.Cancel = $true }
+    if ($e.Uri -notmatch '^(https?|about|data):' -or (Bloqueado (Host-De $e.Uri))) { $e.Cancel = $true }
   })
 
-  # 4. Nada de download, nada de abrir programa externo
+  # 4. Nada de download
   $core.add_DownloadStarting({ param($s, $e) $e.Cancel = $true })
-  $core.add_SaveAsUIShowing({ param($s, $e) $e.Cancel = $true })
-  $core.add_LaunchingExternalUriScheme({ param($s, $e) $e.Cancel = $true })
 
   # 5. Permissoes (notificacao, camera, microfone, local...): negadas
   $core.add_PermissionRequested({ param($s, $e) $e.State = 'Deny' })
