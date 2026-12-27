@@ -2,38 +2,48 @@
 
 Navegador simples para Windows, só para ver vídeo. Sem anúncio, sem pop-up, sem download, sem histórico.
 
+É um arquivo só, **`SafeNav.ps1`**, com o código aberto e legível. Ele não instala nada no Windows.
+
 ## Como usar
 
-1. Baixe a pasta (**Code > Download ZIP**) e extraia.
-2. Dois cliques em **`SafeNav.bat`**.
-3. Na primeira vez ele instala o que falta. Aperte uma tecla no fim e pronto.
+1. Baixe o [`SafeNav.ps1`](SafeNav.ps1) e coloque numa pasta.
+2. Clique com o botão direito no arquivo e escolha **Executar com o PowerShell**.
+3. Na primeira vez ele baixa o que precisa, leva alguns segundos e abre sozinho.
 
-Precisa de Windows 10 ou 11. Não precisa ser administrador.
+Precisa de Windows 10 ou 11.
 
-## Botões
+## O que ele baixa (só na primeira vez)
 
-- **Início**: volta para a tela inicial.
-- **Campo**: pesquisa no DuckDuckGo ou abre um site.
-- **Limpar tela**: tira o que cobre o vídeo (falso login, banner, overlay).
-- **Isolar vídeo**: aparece em cima do vídeo e põe só ele em tela cheia.
-- **Contador**: clique para desligar o bloqueio só no site atual.
+Tudo vai para a pasta `SafeNav-dados`, ao lado do arquivo:
 
-## O que ele bloqueia
+- **WebView2**: as DLLs oficiais da Microsoft, do nuget.org, com o hash conferido.
+- **Lista de bloqueio**: um arquivo de texto ([HaGeZi](https://github.com/hagezi/dns-blocklists)), atualizado a cada 3 dias.
 
-Anúncio, pop-up, rastreador, download, notificação e janela nova. Ao fechar, ele apaga tudo: cookies, cache e histórico.
+Nenhum `.exe` é baixado nem executado. Para remover, apague o `SafeNav.ps1` e a pasta `SafeNav-dados`.
 
-## VPN (opcional)
+## O que ele faz
 
-No `config.json`, troque `"ativo": false` por `"ativo": true` dentro de `"vpn"`. Ele usa a Cloudflare WARP, que é grátis, e ela vale só para o SafeNav.
+- Corta anúncio e rastreador antes de carregar (cerca de 330 mil domínios).
+- Não abre janela nova nem pop-up: é uma tela só.
+- Não baixa nenhum arquivo.
+- Não salva cookies, cache nem histórico. Tudo é apagado ao fechar.
+- Nega notificação, câmera, microfone e localização.
+- **Isolar vídeo**: passe o mouse no vídeo e clique no botão para ver só ele em tela cheia, sem nada do site por cima.
 
-## Problemas
+## Configuração
 
-- **Passou anúncio:** coloque o domínio dele em `listas/meus-bloqueios.txt`.
-- **Vídeo não carrega:** clique no contador para desligar o bloqueio naquele site.
-- **Deu erro:** rode `SafeNav.ps1 -Depurar` no PowerShell e veja a mensagem.
+No topo do `SafeNav.ps1`:
+
+```powershell
+$PROXY    = ''    # sua VPN/proxy, ex.: 'socks5://127.0.0.1:40000'
+$BLOQUEAR = @()   # domínios a mais para bloquear
+$PERMITIR = @()   # domínios que nunca bloqueia
+```
+
+**VPN:** o SafeNav não traz VPN embutida, porque isso exigiria rodar programa de terceiro. Use uma que você já confia. Por exemplo, o app oficial [Cloudflare WARP](https://one.one.one.one/) em modo proxy, com `$PROXY = 'socks5://127.0.0.1:40000'`.
 
 ## Limites
 
 - Login exigido pelo site não dá para pular.
-- Nenhum bloqueador pega 100% dos anúncios.
-- A VPN esconde o que você acessa da operadora, mas não te deixa anônimo.
+- Nenhum bloqueador pega 100% dos anúncios. Se passar algum, coloque o domínio em `$BLOQUEAR`.
+- Se um player não carregar, coloque o domínio dele em `$PERMITIR`.
