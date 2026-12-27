@@ -363,11 +363,11 @@ function Esperar($tarefa) {
 
 function Iniciar {
   # Motor: modo privado (cookies, cache e historico so na memoria), menos trafego de fundo, WebRTC sem vazar IP
-  $opcoes = New-Object Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions
-  $opcoes.AdditionalBrowserArguments = '--disable-background-networking --disable-sync --no-pings ' +
-    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'
-  if ($PROXY) { $opcoes.AdditionalBrowserArguments += " --proxy-server=$PROXY" }
-  $script:Ambiente = Esperar ([Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync($null, $Sessao, $opcoes))
+  $argumentos = '--disable-background-networking --disable-sync --no-pings --force-webrtc-ip-handling-policy=disable_non_proxied_udp'
+  if ($PROXY) { $argumentos += " --proxy-server=$PROXY" }
+  # O construtor so tem parametros opcionais; [NullString] passa nulo de verdade (o PowerShell trocaria $null por '')
+  $opcoes = [Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions]::new($argumentos, [NullString]::Value, [NullString]::Value, $false, $null)
+  $script:Ambiente = Esperar ([Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync([NullString]::Value, $Sessao, $opcoes))
   $controle = $Ambiente.CreateCoreWebView2ControllerOptions()
   $controle.IsInPrivateModeEnabled = $true
   $null = Esperar ($Web.EnsureCoreWebView2Async($Ambiente, $controle))
