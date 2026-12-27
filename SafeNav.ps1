@@ -242,6 +242,16 @@ foreach ($d in ($Base -split ' ') + $BLOQUEAR) { [void]$Bloqueio.Add($d) }
 foreach ($d in ($BasePermitidos -split ' ') + $PERMITIR) { [void]$Permitidos.Add($d) }
 $Digitados = New-Object 'System.Collections.Generic.HashSet[string]'   # o que voce digita nunca e bloqueado
 
+# Buscadores da tela inicial. A escolha fica em SafeNav-dados\busca.txt (so a preferencia, nada de historico).
+$Buscas = [ordered]@{
+  'DuckDuckGo' = 'https://duckduckgo.com/?kae=d&k1=-1&q='
+  'Google'     = 'https://www.google.com/search?q='
+  'Bing'       = 'https://www.bing.com/search?q='
+  'Brave'      = 'https://search.brave.com/search?q='
+}
+$Busca = 'DuckDuckGo'
+if (Test-Path "$Pasta\busca.txt") { $b = (Get-Content "$Pasta\busca.txt" | Select-Object -First 1); if ($Buscas.Contains("$b")) { $Busca = $b } }
+
 # "player.site.com.br" -> "site.com.br"; "www.site.com" -> "site.com"
 function Site-De($h) {
   $p = $h.Split('.')
@@ -279,7 +289,9 @@ body{background:#090D12;color:#F4F2EE;font-family:"Segoe UI Variable Display","S
 main{position:relative;height:100%;padding:4vw 5vw;display:flex;flex-direction:column}
 h1{font-size:clamp(56px,9vw,148px);font-weight:700;line-height:.98;letter-spacing:-.035em}
 h1 b{color:#E5352B}
-p{margin-top:14px;font-size:clamp(16px,1.4vw,22px);color:#6E7F8D}
+h2{margin-top:18px;font-size:clamp(22px,2.4vw,38px);font-weight:600;line-height:1.15;letter-spacing:-.01em}
+p{margin-top:10px;max-width:34em;font-size:clamp(15px,1.25vw,19px);font-weight:500;color:#8C9AA6}
+h1,h2,p,label,footer{user-select:none;cursor:default}
 form{margin:auto 0 7vh;width:min(640px,52vw)}
 label{display:block;font-size:13px;color:#6E7F8D;margin-bottom:10px}
 .campo{display:flex;align-items:center;height:58px;background:#121820;border-bottom:2px solid #1E2731}
@@ -287,25 +299,34 @@ label{display:block;font-size:13px;color:#6E7F8D;margin-bottom:10px}
 .campo i{width:5px;height:24px;margin:0 14px 0 18px;background:#E5352B;transform:skewX(-24deg)}
 input{flex:1;height:100%;background:none;border:0;outline:0;color:#F4F2EE;font:600 19px "Segoe UI",sans-serif}
 footer{font-size:12px;color:#6E7F8D}
+.topo{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.topo label{margin:0}
+select{height:30px;padding:0 10px;background:#121820;color:#F4F2EE;border:1px solid #1E2731;border-radius:2px;font:600 13px "Segoe UI",sans-serif;cursor:pointer;outline:0}
+select:focus{border-color:#E5352B}
 </style></head><body>
 <div class="facho"></div><div class="queda"></div>
 <main>
   <h1>SafeNav<b>.</b></h1>
-  <p>S&oacute; o v&iacute;deo.</p>
+  <h2>Veja v&iacute;deos sem an&uacute;ncios.</h2>
+  <p>Sem pop-up, sem casa de aposta, sem download e sem hist&oacute;rico. Fechou, sumiu.</p>
   <form id="f" autocomplete="off">
-    <label for="q">Pesquisar no DuckDuckGo ou digitar endere&ccedil;o</label>
+    <div class="topo">
+      <label for="q">Pesquisar ou digitar endere&ccedil;o</label>
+      <select id="b" title="Buscador"><option>DuckDuckGo</option><option>Google</option><option>Bing</option><option>Brave</option></select>
+    </div>
     <div class="campo"><i></i><input id="q" autofocus spellcheck="false"></div>
   </form>
-  <footer>Sem hist&oacute;rico &nbsp;/&nbsp; Sem cookies salvos &nbsp;/&nbsp; Sem downloads &nbsp;/&nbsp; Sem pop-up</footer>
+  <footer>Gr&aacute;tis e c&oacute;digo aberto &nbsp;/&nbsp; Nada fica salvo no seu PC</footer>
 </main>
 <script>
+// A tela so avisa o app; quem monta o endereco e o Ir-Para (o mesmo da barra de cima)
+var b = document.getElementById('b');
+b.value = '__BUSCA__';
+b.onchange = function () { chrome.webview.postMessage('busca:' + b.value); document.getElementById('q').focus(); };
 document.getElementById('f').onsubmit = function (e) {
   e.preventDefault();
   var t = document.getElementById('q').value.trim();
-  if (!t) return;
-  if (/^https?:\/\//i.test(t)) location.href = t;
-  else if (!/\s/.test(t) && /^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(t)) location.href = 'https://' + t;
-  else location.href = 'https://duckduckgo.com/?q=' + encodeURIComponent(t) + '&kae=d&k1=-1';
+  if (t) chrome.webview.postMessage('ir:' + t);
 };
 </script></body></html>
 '@
@@ -428,14 +449,14 @@ $Web.DefaultBackgroundColor = $Fundo
 $Form.Controls.AddRange(@($Web, $Barra))
 
 # ============================== navegacao ==============================
-function Ir-Inicio { $Web.CoreWebView2.NavigateToString($Inicio); $Txt.Text = '' }
+function Ir-Inicio { $Web.CoreWebView2.NavigateToString($Inicio.Replace('__BUSCA__', $Busca)); $Txt.Text = '' }
 
 function Ir-Para($t) {
   $t = $t.Trim()
   if (-not $t) { Ir-Inicio; return }
   if ($t -match '^https?://') { $url = $t }
   elseif ($t -notmatch '\s' -and $t -match '^[a-z0-9.-]+\.[a-z]{2,}(/.*)?$') { $url = "https://$t" }
-  else { $url = 'https://duckduckgo.com/?q=' + [Uri]::EscapeDataString($t) + '&kae=d&k1=-1' }
+  else { $url = $Buscas[$Busca] + [Uri]::EscapeDataString($t) }
   [void]$Digitados.Add((Host-De $url))
   $Web.CoreWebView2.Navigate($url)
   [void]$Web.Focus()
@@ -495,6 +516,15 @@ function Iniciar {
   $core.add_NavigationStarting({
     param($s, $e)
     if ($e.Uri -notmatch '^(https?|about|data):' -or (Bloqueado (Host-De $e.Uri))) { $e.Cancel = $true }
+  })
+
+  # Mensagens da tela inicial (buscador escolhido e pesquisa). Site nenhum fala com o app: so a tela inicial.
+  $core.add_WebMessageReceived({
+    param($s, $e)
+    if ($e.Source -match '^https?:') { return }
+    $m = $e.TryGetWebMessageAsString()
+    if ($m -match '^busca:(.+)$' -and $Buscas.Contains($matches[1])) { $script:Busca = $matches[1]; Set-Content "$Pasta\busca.txt" $Busca }
+    elseif ($m -match '^ir:(.+)$') { Ir-Para $matches[1] }
   })
 
   # 4. Nada de download

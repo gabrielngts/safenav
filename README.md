@@ -37,6 +37,7 @@ Nenhum programa de terceiro é baixado. O único `.exe` possível é o instalado
 
 - Corta anúncio e rastreador antes de carregar (cerca de 450 mil domínios).
 - Bloqueia casas de aposta: o redirecionamento para bet não abre.
+- Busca no DuckDuckGo, Google, Bing ou Brave: escolha na tela inicial. A escolha fica em `SafeNav-dados\busca.txt`.
 - Não abre janela nova nem pop-up: é uma tela só.
 - Não baixa nenhum arquivo.
 - Não salva cookies, cache nem histórico. Tudo é apagado ao fechar, e o cache de DNS do Windows (onde ficam os nomes dos sites visitados) é limpo.
