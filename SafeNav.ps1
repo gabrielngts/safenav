@@ -1,4 +1,4 @@
-# SafeNav - navegador simples para ver video sem anuncio.
+﻿# SafeNav - navegador simples para ver video sem anuncio.
 # Codigo aberto (licenca MIT): https://github.com/gabrielngts/safenav
 #
 # Como abrir: botao direito neste arquivo > "Executar com o PowerShell". Depois, use o atalho SafeNav que aparece ao lado.
@@ -56,44 +56,43 @@ function Desenhar-Icone([int]$t) {
   $bmp
 }
 
-# Caixa de mensagem do SafeNav: emblema, a mesma frase em ingles, portugues e espanhol, e botoes Yes/No (ou OK).
+# Idioma do Windows: portugues, espanhol ou (qualquer outro) ingles.
+# Toda frase da tela vem pronta nos tres, nesta ordem: ingles, portugues, espanhol.
+$Idioma = switch ((Get-UICulture).TwoLetterISOLanguageName) { 'pt' { 1 } 'es' { 2 } default { 0 } }
+function Frase($en, $pt, $es) { @($en, $pt, $es)[$Idioma] }
+
+# Caixa de mensagem do SafeNav: emblema, a frase no idioma do Windows e botoes Yes/No (ou OK).
 # Devolve $true para Yes/OK. -Detalhe acrescenta o erro tecnico no fim.
-function Caixa($en, $pt, $es, $Detalhe, [switch]$Pergunta) {
+function Mensagem($en, $pt, $es, $Detalhe, [switch]$Pergunta) {
   $escuro = [Drawing.Color]::FromArgb(9, 13, 18); $claro = [Drawing.Color]::FromArgb(244, 242, 238)
   $verm = [Drawing.Color]::FromArgb(229, 53, 43); $cinza = [Drawing.Color]::FromArgb(110, 127, 141)
   $f = New-Object Windows.Forms.Form
   $f.Text = 'SafeNav'; $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'
   $f.MaximizeBox = $false; $f.MinimizeBox = $false; $f.TopMost = $true
   $f.AutoSize = $true; $f.AutoSizeMode = 'GrowAndShrink'
-  $f.BackColor = $escuro; $f.ForeColor = $claro; $f.Font = New-Object Drawing.Font('Segoe UI', 10)
+  $f.BackColor = $escuro; $f.ForeColor = $claro; $f.Font = New-Object Drawing.Font('Segoe UI', 10.5)
   $f.Icon = [Drawing.Icon]::FromHandle((Desenhar-Icone 32).GetHicon())
 
   $tabela = New-Object Windows.Forms.TableLayoutPanel
-  $tabela.ColumnCount = 2; $tabela.AutoSize = $true; $tabela.Padding = New-Object Windows.Forms.Padding(20, 18, 24, 18)
-  function Linha($esq, $dir) { $tabela.Controls.Add($esq); $tabela.Controls.Add($dir) }
-  function Texto($t, $cor, $fonte, $margem) {
+  $tabela.ColumnCount = 2; $tabela.AutoSize = $true; $tabela.Padding = New-Object Windows.Forms.Padding(20, 18, 28, 20)
+  function Texto($t, $cor, $fonte) {
     $l = New-Object Windows.Forms.Label
-    $l.Text = $t; $l.AutoSize = $true; $l.ForeColor = $cor; $l.MaximumSize = New-Object Drawing.Size(400, 0)
+    $l.Text = $t; $l.AutoSize = $true; $l.ForeColor = $cor; $l.MaximumSize = New-Object Drawing.Size(380, 0)
     if ($fonte) { $l.Font = $fonte }
-    $l.Margin = New-Object Windows.Forms.Padding(0, 0, 12, $margem)
+    $l.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 12)
     $l
   }
-  # topo: emblema + SafeNav.
+  # esquerda: emblema   |   direita: SafeNav., a frase, o detalhe e os botoes
   $img = New-Object Windows.Forms.PictureBox
-  $img.Image = Desenhar-Icone 32; $img.Size = New-Object Drawing.Size(32, 32)
-  $img.Margin = New-Object Windows.Forms.Padding(0, 0, 12, 14)
-  $nome = Texto 'SafeNav.' $claro (New-Object Drawing.Font('Segoe UI', 15, [Drawing.FontStyle]::Bold)) 14
-  Linha $img $nome
-  # uma linha por idioma: EN / PT / ES
-  $sigla = New-Object Drawing.Font('Consolas', 9, [Drawing.FontStyle]::Bold)
-  foreach ($par in @(@('EN', $en), @('PT', $pt), @('ES', $es))) {
-    $s = Texto $par[0] $verm $sigla 10; $s.Padding = New-Object Windows.Forms.Padding(0, 3, 0, 0)
-    Linha $s (Texto $par[1] $claro $null 10)
-  }
-  if ($Detalhe) { Linha (Texto '' $cinza $null 0) (Texto $Detalhe $cinza (New-Object Drawing.Font('Consolas', 8.5)) 10) }
-  # botoes
+  $img.Image = Desenhar-Icone 48; $img.Size = New-Object Drawing.Size(48, 48)
+  $img.Margin = New-Object Windows.Forms.Padding(0, 2, 16, 0)
+  $direita = New-Object Windows.Forms.FlowLayoutPanel
+  $direita.FlowDirection = 'TopDown'; $direita.AutoSize = $true; $direita.Margin = New-Object Windows.Forms.Padding(0)
+  $direita.Controls.Add((Texto 'SafeNav.' $claro (New-Object Drawing.Font('Segoe UI', 15, [Drawing.FontStyle]::Bold))))
+  $direita.Controls.Add((Texto (Frase $en $pt $es) $claro $null))
+  if ($Detalhe) { $direita.Controls.Add((Texto $Detalhe $cinza (New-Object Drawing.Font('Consolas', 8.5)))) }
   $botoes = New-Object Windows.Forms.FlowLayoutPanel
-  $botoes.AutoSize = $true; $botoes.Margin = New-Object Windows.Forms.Padding(0, 8, 0, 0)
+  $botoes.AutoSize = $true; $botoes.Margin = New-Object Windows.Forms.Padding(0, 6, 0, 0)
   $nomes = if ($Pergunta) { 'Yes', 'No' } else { , 'OK' }
   foreach ($n in $nomes) {
     $b = New-Object Windows.Forms.Button
@@ -104,7 +103,8 @@ function Caixa($en, $pt, $es, $Detalhe, [switch]$Pergunta) {
     $b.Margin = New-Object Windows.Forms.Padding(0, 0, 8, 0)
     $botoes.Controls.Add($b)
   }
-  Linha (Texto '' $cinza $null 0) $botoes
+  $direita.Controls.Add($botoes)
+  $tabela.Controls.Add($img); $tabela.Controls.Add($direita)
   $f.Controls.Add($tabela)
   $f.AcceptButton = $botoes.Controls[0]
   if ($Pergunta) { $f.CancelButton = $botoes.Controls[1] }
@@ -115,9 +115,9 @@ function Caixa($en, $pt, $es, $Detalhe, [switch]$Pergunta) {
 # Windows 7 vem com PowerShell 2 e .NET 3.5, que nao carregam o WebView2. Ai so da para avisar.
 $net = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue).Release
 if ($PSVersionTable.PSVersion.Major -lt 3 -or $net -lt 378389) {
-  if (Caixa 'This Windows needs two free Microsoft updates: .NET Framework 4.8 and PowerShell 5.1. Open the download pages?' `
-            'Este Windows precisa de duas atualizacoes gratis da Microsoft: .NET Framework 4.8 e PowerShell 5.1. Abrir as paginas de download?' `
-            'Este Windows necesita dos actualizaciones gratis de Microsoft: .NET Framework 4.8 y PowerShell 5.1. Abrir las paginas de descarga?' -Pergunta) {
+  if (Mensagem 'This Windows needs two free Microsoft updates: .NET Framework 4.8 and PowerShell 5.1. Open the download pages?' `
+               'Este Windows precisa de duas atualizações grátis da Microsoft: .NET Framework 4.8 e PowerShell 5.1. Abrir as páginas de download?' `
+               'Este Windows necesita dos actualizaciones gratuitas de Microsoft: .NET Framework 4.8 y PowerShell 5.1. ¿Abrir las páginas de descarga?' -Pergunta) {
     Start-Process 'https://dotnet.microsoft.com/download/dotnet-framework/net48'
     Start-Process 'https://www.microsoft.com/download/details.aspx?id=54616'
   }
@@ -200,10 +200,10 @@ $Verm  = [Drawing.ColorTranslator]::FromHtml('#E5352B')
 # So uma janela do SafeNav por vez
 $primeira = $false
 $Mutex = New-Object Threading.Mutex($true, 'Local\SafeNav', [ref]$primeira)
-if (-not $primeira) { [void](Caixa 'SafeNav is already open.' 'O SafeNav ja esta aberto.' 'SafeNav ya esta abierto.'); exit }
+if (-not $primeira) { [void](Mensagem 'SafeNav is already open.' 'O SafeNav já está aberto.' 'SafeNav ya está abierto.'); exit }
 
 # ============================== preparar (1a vez) ==============================
-# Tela de carregamento: emblema, SafeNav. e o que esta fazendo (EN / PT / ES)
+# Tela de carregamento: emblema, SafeNav. e o que esta fazendo
 $Aviso = New-Object Windows.Forms.Form
 $Aviso.FormBorderStyle = 'None'; $Aviso.StartPosition = 'CenterScreen'; $Aviso.BackColor = $Fundo
 $Aviso.Size = New-Object Drawing.Size((px 440), (px 132)); $Aviso.Text = 'SafeNav'; $Aviso.ShowInTaskbar = $false
@@ -214,7 +214,7 @@ $AvisoNome.Text = 'SafeNav.'; $AvisoNome.Dock = 'Top'; $AvisoNome.Height = px 48
 $AvisoNome.ForeColor = $Claro; $AvisoNome.Font = New-Object Drawing.Font('Segoe UI', 17, [Drawing.FontStyle]::Bold)
 $AvisoTxt = New-Object Windows.Forms.Label
 $AvisoTxt.Dock = 'Fill'; $AvisoTxt.ForeColor = [Drawing.ColorTranslator]::FromHtml('#9AA3AD')
-$AvisoTxt.Font = New-Object Drawing.Font('Segoe UI', 9)
+$AvisoTxt.Font = New-Object Drawing.Font('Segoe UI', 10)
 $AvisoLinha = New-Object Windows.Forms.Panel
 $AvisoLinha.Dock = 'Bottom'; $AvisoLinha.Height = px 3; $AvisoLinha.BackColor = $Verm
 $Aviso.Controls.AddRange(@($AvisoTxt, $AvisoNome, $AvisoImg, $AvisoLinha))
@@ -238,7 +238,7 @@ try {
 
   # DLLs do WebView2 (pacote oficial da Microsoft no nuget.org)
   if (-not (Test-Path "$Lib\Microsoft.Web.WebView2.WinForms.dll")) {
-    Status "Downloading WebView2 (Microsoft)...`nBaixando o WebView2 (Microsoft)...`nDescargando WebView2 (Microsoft)..."
+    Status (Frase 'Downloading WebView2 (Microsoft)...' 'Baixando o WebView2 (Microsoft)...' 'Descargando WebView2 (Microsoft)...')
     $zip = "$Pasta\webview2.zip"
     Baixar "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$SdkVersao/microsoft.web.webview2.$SdkVersao.nupkg" $zip
     $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($zip))) -replace '-', ''
@@ -257,7 +257,7 @@ try {
 
   # Listas de bloqueio: baixa na 1a vez e atualiza a cada 3 dias
   if (-not (Test-Path $ListaArq) -or (Get-Item $ListaArq).LastWriteTime -lt (Get-Date).AddDays(-3)) {
-    Status "Updating the block list...`nAtualizando a lista de bloqueio...`nActualizando la lista de bloqueo..."
+    Status (Frase 'Updating the block list...' 'Atualizando a lista de bloqueio...' 'Actualizando la lista de bloqueo...')
     $dominios = New-Object 'System.Collections.Generic.HashSet[string]'
     $completa = $true
     foreach ($url in $Listas) {
@@ -274,7 +274,7 @@ try {
   }
 } catch {
   $Aviso.Close()
-  [void](Caixa 'Could not set up SafeNav.' 'Nao consegui preparar o SafeNav.' 'No se pudo preparar SafeNav.' -Detalhe $_.Exception.Message)
+  [void](Mensagem 'Could not set up SafeNav.' 'Não foi possível preparar o SafeNav.' 'No se pudo preparar SafeNav.' -Detalhe $_.Exception.Message)
   exit 1
 }
 $Aviso.Close()
@@ -287,9 +287,9 @@ Add-Type -Path "$Lib\Microsoft.Web.WebView2.WinForms.dll"
 # O motor (WebView2 Runtime) ja vem no Windows 10/11. No 7/8 ou se faltar: pergunta e instala o oficial, com a janela visivel.
 function Tem-Motor { try { [void][Microsoft.Web.WebView2.Core.CoreWebView2Environment]::GetAvailableBrowserVersionString(); $true } catch { $false } }
 if (-not (Tem-Motor)) {
-  if (-not (Caixa 'The browser engine (Microsoft WebView2, free) is missing. Install it now?' `
-                 'Falta o motor do navegador (Microsoft WebView2, gratis). Instalar agora?' `
-                 'Falta el motor del navegador (Microsoft WebView2, gratis). Instalar ahora?' -Pergunta)) { exit }
+  if (-not (Mensagem 'The browser engine (Microsoft WebView2, free) is missing. Install it now?' `
+                    'Falta o motor do navegador (Microsoft WebView2, grátis). Instalar agora?' `
+                    'Falta el motor del navegador (Microsoft WebView2, gratuito). ¿Instalarlo ahora?' -Pergunta)) { exit }
   try {
     $exe = "$Pasta\MicrosoftEdgeWebview2Setup.exe"
     Baixar 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' $exe
@@ -297,9 +297,9 @@ if (-not (Tem-Motor)) {
     if ($assinatura.Status -ne 'Valid' -or $assinatura.SignerCertificate.Subject -notmatch 'Microsoft') { throw 'The installer is not signed by Microsoft.' }
     Start-Process $exe -ArgumentList '/install' -Wait
     Remove-Item $exe -ErrorAction SilentlyContinue
-  } catch { [void](Caixa 'Could not install the engine.' 'Nao consegui instalar o motor.' 'No se pudo instalar el motor.' -Detalhe $_.Exception.Message) }
+  } catch { [void](Mensagem 'Could not install the engine.' 'Não foi possível instalar o motor.' 'No se pudo instalar el motor.' -Detalhe $_.Exception.Message) }
   if (-not (Tem-Motor)) {
-    [void](Caixa 'The engine was not installed. Opening the Microsoft page.' 'O motor nao foi instalado. Vou abrir a pagina da Microsoft.' 'El motor no se instalo. Se abrira la pagina de Microsoft.')
+    [void](Mensagem 'The engine was not installed. Opening the Microsoft page.' 'O motor não foi instalado. Abrindo a página da Microsoft.' 'El motor no se instaló. Abriendo la página de Microsoft.')
     Start-Process 'https://developer.microsoft.com/microsoft-edge/webview2/'
     exit
   }
@@ -352,9 +352,9 @@ if (Test-Path $ListaArq) { $Bloqueio.UnionWith([string[]][IO.File]::ReadAllLines
 foreach ($d in ($Base -split ' ') + $BLOQUEAR) { [void]$Bloqueio.Add($d) }
 foreach ($d in ($BasePermitidos -split ' ') + $PERMITIR) { [void]$Permitidos.Add($d) }
 if ($Bloqueio.Count -lt 1000) {
-  [void](Caixa 'The block list did not download. SafeNav will use basic blocking and try again next time.' `
-               'A lista de bloqueio nao baixou. O SafeNav usa o bloqueio basico e tenta de novo na proxima vez.' `
-               'La lista de bloqueo no se descargo. SafeNav usara el bloqueo basico y lo intentara de nuevo la proxima vez.')
+  [void](Mensagem 'The block list did not download. SafeNav will use basic blocking and try again next time.' `
+                  'A lista de bloqueio não baixou. O SafeNav usa o bloqueio básico e tenta de novo na próxima vez.' `
+                  'La lista de bloqueo no se descargó. SafeNav usará el bloqueo básico y lo intentará de nuevo la próxima vez.')
 }
 $Digitados = New-Object 'System.Collections.Generic.HashSet[string]'   # site que voce digita (e subdominios) nunca e bloqueado
 $Visitados = New-Object 'System.Collections.Generic.HashSet[string]'   # sites abertos nesta sessao (para o "voltar")
@@ -398,7 +398,7 @@ function Bloqueado($h) {
 
 # ============================== tela inicial ==============================
 $Inicio = @'
-<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>SafeNav</title><style>
+<!DOCTYPE html><html lang="__LANG__"><head><meta charset="utf-8"><title>SafeNav</title><style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;overflow:hidden}
 body{background:#090D12;color:#F4F2EE;font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;font-weight:600}
@@ -428,16 +428,16 @@ select:focus{border-color:#E5352B}
 <main>
   <div class="emblema">__PIXEL__</div>
   <h1>SafeNav<b>.</b></h1>
-  <h2>Veja v&iacute;deos sem an&uacute;ncios.</h2>
-  <p>Sem pop-up, sem casa de aposta, sem download e sem hist&oacute;rico. Fechou, sumiu.</p>
+  <h2>__TITULO__</h2>
+  <p>__TEXTO__</p>
   <form id="f" autocomplete="off">
     <div class="topo">
-      <label for="q">Pesquisar ou digitar endere&ccedil;o</label>
-      <select id="b" title="Buscador"><option>DuckDuckGo</option><option>Google</option><option>Bing</option><option>Brave</option></select>
+      <label for="q">__CAMPO__</label>
+      <select id="b" title="__BUSCADOR__"><option>DuckDuckGo</option><option>Google</option><option>Bing</option><option>Brave</option></select>
     </div>
     <div class="campo"><i></i><input id="q" autofocus spellcheck="false"></div>
   </form>
-  <footer>Gr&aacute;tis e c&oacute;digo aberto &nbsp;/&nbsp; Nada fica salvo no seu PC</footer>
+  <footer>__RODAPE__</footer>
 </main>
 <script>
 // A tela so avisa o app; quem monta o endereco e o Ir-Para (o mesmo da barra de cima)
@@ -457,6 +457,17 @@ $quadrados = for ($y = 0; $y -lt 16; $y++) { for ($x = 0; $x -lt 16; $x++) {
   if ($c -ne '.') { "<rect x='$x' y='$y' width='1' height='1' fill='$($PixelCor[$c])'/>" }
 } }
 $Inicio = $Inicio.Replace('__PIXEL__', "<svg viewBox='0 0 16 16'>$(-join $quadrados)</svg>")
+# Textos da tela inicial no idioma do Windows
+$Inicio = $Inicio.Replace('__LANG__', (Frase 'en' 'pt-BR' 'es')).
+  Replace('__TITULO__', (Frase 'Watch videos without ads.' 'Veja vídeos sem anúncios.' 'Mira videos sin anuncios.')).
+  Replace('__TEXTO__', (Frase "No pop-ups, no betting sites, no downloads, no history. Close it and it's gone." `
+                              'Sem pop-up, sem casa de aposta, sem download e sem histórico. Fechou, sumiu.' `
+                              'Sin pop-ups, sin casas de apuestas, sin descargas y sin historial. Lo cierras y desaparece.')).
+  Replace('__CAMPO__', (Frase 'Search or type an address' 'Pesquisar ou digitar endereço' 'Buscar o escribir una dirección')).
+  Replace('__BUSCADOR__', (Frase 'Search engine' 'Buscador' 'Buscador')).
+  Replace('__RODAPE__', (Frase 'Free and open source &nbsp;/&nbsp; Nothing is saved on your PC' `
+                               'Grátis e código aberto &nbsp;/&nbsp; Nada fica salvo no seu PC' `
+                               'Gratis y de código abierto &nbsp;/&nbsp; Nada se guarda en tu PC'))
 
 # ============================== protecao em toda pagina ==============================
 # Roda dentro de cada pagina e iframe, antes do codigo do site.
@@ -677,7 +688,7 @@ $Protecao = @'
   var botao = null, alvo = null, timer = 0;
   function criarBotao() {
     botao = document.createElement('button');
-    botao.textContent = 'Isolar v\u00eddeo';
+    botao.textContent = '__ISOLAR__';
     botao.style.cssText = 'all:initial;position:fixed;z-index:2147483647;display:none;cursor:pointer;padding:8px 14px;' +
       'background:#090D12;color:#F4F2EE;font:600 13px "Segoe UI",sans-serif;border-left:4px solid #E5352B';
     botao.onclick = function (e) {
@@ -740,7 +751,7 @@ $Logo.add_Paint({
 $BtnInicio = New-Object Windows.Forms.Label
 $BtnInicio.Dock = 'Left'; $BtnInicio.Width = px 70; $BtnInicio.TextAlign = 'MiddleCenter'; $BtnInicio.Cursor = 'Hand'
 $BtnInicio.Font = New-Object Drawing.Font('Segoe UI Semibold', 10)
-$BtnInicio.ForeColor = $Claro; $BtnInicio.Text = "In$([char]0xED)cio"
+$BtnInicio.ForeColor = $Claro; $BtnInicio.Text = Frase 'Home' 'Início' 'Inicio'
 $BtnInicio.add_MouseEnter({ $BtnInicio.ForeColor = $Verm })
 $BtnInicio.add_MouseLeave({ $BtnInicio.ForeColor = $Claro })
 
@@ -777,12 +788,14 @@ $Escudo.add_Paint({
     (New-Object Drawing.Point($x, $y)), (New-Object Drawing.Point(($x + $l), $y)),
     (New-Object Drawing.Point(($x + $l), ($y + (px 9)))), (New-Object Drawing.Point(($x + $l / 2), ($y + (px 19)))),
     (New-Object Drawing.Point($x, ($y + (px 9))))))
-  $texto = if ($Bloqueados -eq 1) { '1 bloqueado' } else { "$Bloqueados bloqueados" }
+  $texto = if ($Bloqueados -eq 1) { Frase '1 blocked' '1 bloqueado' '1 bloqueado' } else { "$Bloqueados " + (Frase 'blocked' 'bloqueados' 'bloqueados') }
   [Windows.Forms.TextRenderer]::DrawText($g, $texto, $FonteEscudo, (New-Object Drawing.Point(($x + $l + (px 9)), [int](($h - $FonteEscudo.Height) / 2))), $Claro)
 })
 (New-Object Windows.Forms.ToolTip).SetToolTip($Escudo,
-  "An$([char]0xFA)ncios, rastreadores, pop-ups e redirecionamentos bloqueados nesta p$([char]0xE1)gina.`n" +
-  "Lista de bloqueio: $($Bloqueio.Count.ToString('N0')) dom$([char]0xED)nios.")
+  (Frase 'Ads, trackers, pop-ups and redirects blocked on this page.' `
+         'Anúncios, rastreadores, pop-ups e redirecionamentos bloqueados nesta página.' `
+         'Anuncios, rastreadores, pop-ups y redirecciones bloqueados en esta página.') + "`n" +
+  (Frase 'Block list' 'Lista de bloqueio' 'Lista de bloqueo') + ": $($Bloqueio.Count.ToString('N0')) " + (Frase 'domains.' 'domínios.' 'dominios.'))
 function Contar { $script:Bloqueados++; $Escudo.Invalidate() }
 
 $Espaco2 = New-Object Windows.Forms.Panel   # respiro entre o campo e o escudo
@@ -854,7 +867,7 @@ function Iniciar {
   $core.Settings.AreBrowserAcceleratorKeysEnabled = $false   # sem Ctrl+S (salvar pagina) e Ctrl+P (imprimir/PDF)
   $Web.AllowExternalDrop = $false                            # arrastar arquivo do PC para a pagina nao envia nada
   $core.Profile.PreferredColorScheme = 'Dark'
-  $null = Esperar ($core.AddScriptToExecuteOnDocumentCreatedAsync($Protecao.Replace('__SENHA__', $Senha)))
+  $null = Esperar ($core.AddScriptToExecuteOnDocumentCreatedAsync($Protecao.Replace('__SENHA__', $Senha).Replace('__ISOLAR__', (Frase 'Isolate video' 'Isolar vídeo' 'Aislar video'))))
 
   # 1. Anuncio e rastreador: cortados antes de carregar.
   #    So os tipos que podem ser anuncio passam pela lista; pedacos de video, fontes e CSS vao direto (mais leve).
@@ -959,7 +972,7 @@ function Iniciar {
 $Form.add_Shown({
   try { Iniciar }
   catch {
-    [void](Caixa 'SafeNav could not start.' 'O SafeNav nao abriu.' 'SafeNav no pudo abrir.' -Detalhe $_.Exception.Message)
+    [void](Mensagem 'SafeNav could not start.' 'O SafeNav não abriu.' 'SafeNav no pudo abrir.' -Detalhe $_.Exception.Message)
     $Form.Close()
   }
 })

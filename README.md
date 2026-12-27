@@ -12,6 +12,8 @@ Navegador para Windows feito só para ver vídeo: sem anúncio, sem pop-up, sem 
    - Para nem ver o aviso: botão direito no `SafeNav.ps1` > **Propriedades** > marque **Desbloquear** > **OK**.
 3. Aparece o atalho **SafeNav** na pasta. Daí em diante abra por ele. Pode arrastar para a área de trabalho ou fixar na barra de tarefas.
 
+Os textos seguem o idioma do Windows: português, espanhol ou inglês (qualquer outro idioma).
+
 A pesquisa usa o DuckDuckGo. Na tela inicial dá para trocar para Google, Bing ou Brave, até fechar. Passe o mouse num vídeo e clique em **Isolar vídeo** para ver só o player em tela cheia.
 
 Se mudar a pasta de lugar, rode o `SafeNav.ps1` de novo para o atalho se ajustar.
