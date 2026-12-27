@@ -9,9 +9,9 @@ Navegador simples para Windows, só para ver vídeo. Sem anúncio, sem pop-up, s
 1. Baixe o [`SafeNav.ps1`](SafeNav.ps1) e coloque numa pasta.
 2. Clique com o botão direito no arquivo e escolha **Executar com o PowerShell**.
 3. Na primeira vez ele baixa o que precisa, leva alguns segundos e abre sozinho.
-4. Ele pergunta se quer um atalho na área de trabalho, com o ícone dele. Depois disso, é só dar dois cliques no atalho.
+4. Pronto: na mesma pasta aparece o atalho **SafeNav**, com o ícone. Daí em diante abra por ele, com dois cliques. Pode arrastar para a área de trabalho ou fixar na barra de tarefas.
 
-Se mudar o `SafeNav.ps1` de pasta, o atalho para de funcionar. Para criar de novo, apague `SafeNav-dados\atalho.txt` e abra o SafeNav.
+Se mudar a pasta de lugar, rode o `SafeNav.ps1` uma vez de novo para o atalho se ajustar.
 
 ## Compatibilidade
 

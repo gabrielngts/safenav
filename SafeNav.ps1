@@ -200,7 +200,7 @@ function Desenhar-Icone([int]$t) {
   $bmp
 }
 
-# Arquivo .ico (formato padrao: cabecalho + imagens PNG), usado so pelo atalho
+# Arquivo .ico (formato padrao: cabecalho + imagens PNG), usado pelo atalho
 function Salvar-Icone($arquivo) {
   $imagens = foreach ($t in 16, 32, 48, 256) {
     $ms = New-Object IO.MemoryStream
@@ -220,24 +220,19 @@ function Salvar-Icone($arquivo) {
   $w.Close()
 }
 
-# Atalho na area de trabalho: pergunta uma vez so. Para perguntar de novo, apague SafeNav-dados\atalho.txt
-if (-not (Test-Path "$Pasta\atalho.txt")) {
-  $r = [Windows.Forms.MessageBox]::Show("Criar um atalho do SafeNav na area de trabalho?`n`nAssim ele abre com dois cliques, com o icone dele.", 'SafeNav', 'YesNo', 'Question')
-  if ($r -eq 'Yes') {
-    try {
-      Salvar-Icone "$Pasta\SafeNav.ico"
-      $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'SafeNav.lnk'))
-      $lnk.TargetPath = "$PSHOME\powershell.exe"
-      # Bypass so para este processo: e o mesmo que o "Executar com o PowerShell" do Windows faz
-      $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
-      $lnk.WorkingDirectory = $PSScriptRoot
-      $lnk.IconLocation = "$Pasta\SafeNav.ico"
-      $lnk.Description = 'SafeNav - so o video'
-      $lnk.Save()
-    } catch { Erro ("Nao consegui criar o atalho: " + $_.Exception.Message) }
-  }
-  Set-Content "$Pasta\atalho.txt" $r
-}
+# Atalho "SafeNav" na mesma pasta, com o icone: depois da 1a vez, abra por ele.
+# Pode arrastar para a area de trabalho ou fixar na barra de tarefas. E refeito a cada abertura (se mudar de pasta, se ajusta).
+try {
+  if (-not (Test-Path "$Pasta\SafeNav.ico")) { Salvar-Icone "$Pasta\SafeNav.ico" }
+  $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $PSScriptRoot 'SafeNav.lnk'))
+  $lnk.TargetPath = "$PSHOME\powershell.exe"
+  # Bypass so para este processo: e o mesmo que o "Executar com o PowerShell" do Windows faz
+  $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
+  $lnk.WorkingDirectory = $PSScriptRoot
+  $lnk.IconLocation = "$Pasta\SafeNav.ico"
+  $lnk.Description = 'SafeNav - so o video'
+  $lnk.Save()
+} catch {}   # sem atalho o SafeNav funciona igual
 
 # ============================== bloqueio ==============================
 $Bloqueio   = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
