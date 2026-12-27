@@ -42,11 +42,11 @@ $SdkHash   = '63020B2D569D09A2098AE1CA20DD4CC281885F794AA00FC8812C6AB52DD49618'
 
 $Pasta    = Join-Path $PSScriptRoot 'SafeNav-dados'
 $Lib      = Join-Path $Pasta "webview2-$SdkVersao"
-$ListaArq = Join-Path $Pasta 'bloqueio-v2.txt'   # v2: inclui casas de aposta
+$ListaArq = Join-Path $Pasta 'bloqueio-v3.txt'   # v3: lista pro.plus (mais forte) + casas de aposta
 $Sessao   = Join-Path $env:TEMP ('SafeNav-' + [Guid]::NewGuid().ToString('N'))   # perfil da sessao, apagado ao fechar
 
 $Listas = @(
-  'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt',
+  'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro.plus-onlydomains.txt',
   'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt',
   'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.mini-onlydomains.txt',
   'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/gambling.medium-onlydomains.txt'   # casas de aposta
@@ -61,7 +61,8 @@ $Base = 'popads.net popcash.net propellerads.com propu.sh monetag.com onclickads
         'rubiconproject.com openx.net taboola.com outbrain.com mgid.com revcontent.com google-analytics.com ' +
         'googletagmanager.com scorecardresearch.com hotjar.com clarity.ms histats.com improving.duckduckgo.com'
 $BasePermitidos = 'duckduckgo.com duck.com challenges.cloudflare.com hcaptcha.com recaptcha.net gstatic.com ' +
-                  'jwpcdn.com jwplayer.com cdn.jsdelivr.net cdnjs.cloudflare.com vjs.zencdn.net cdn.plyr.io'
+                  'jwpcdn.com jwplayer.com cdn.jsdelivr.net cdnjs.cloudflare.com vjs.zencdn.net cdn.plyr.io ' +
+                  'bunkrr.su'   # dominio antigo do Bunkr que a lista pro.plus marca
 
 # ============================== janela do Windows ==============================
 Add-Type -Namespace SafeNav -Name Win -MemberDefinition @'
@@ -130,7 +131,7 @@ function Baixar($url, $arquivo) {
 try {
   New-Item -ItemType Directory -Force $Pasta | Out-Null
   Remove-Item "$env:TEMP\SafeNav-*" -Recurse -Force -ErrorAction SilentlyContinue   # sobra de sessao que caiu
-  Remove-Item "$Pasta\webview2", "$Pasta\bloqueio.txt" -Recurse -Force -ErrorAction SilentlyContinue   # sobras de versao antiga
+  Remove-Item "$Pasta\webview2", "$Pasta\bloqueio.txt", "$Pasta\bloqueio-v2.txt", "$Pasta\busca.txt" -Recurse -Force -ErrorAction SilentlyContinue   # sobras de versao antiga
 
   # DLLs do WebView2 (pacote oficial da Microsoft no nuget.org)
   if (-not (Test-Path "$Lib\Microsoft.Web.WebView2.WinForms.dll")) {
@@ -267,7 +268,10 @@ $Permitidos = New-Object 'System.Collections.Generic.HashSet[string]' ([StringCo
 if (Test-Path $ListaArq) { $Bloqueio.UnionWith([string[]][IO.File]::ReadAllLines($ListaArq)) }
 foreach ($d in ($Base -split ' ') + $BLOQUEAR) { [void]$Bloqueio.Add($d) }
 foreach ($d in ($BasePermitidos -split ' ') + $PERMITIR) { [void]$Permitidos.Add($d) }
-$Digitados = New-Object 'System.Collections.Generic.HashSet[string]'   # o que voce digita nunca e bloqueado
+if ($Bloqueio.Count -lt 1000) {
+  Erro "A lista de bloqueio nao baixou (sem internet?). O SafeNav abre so com o bloqueio basico e tenta baixar de novo na proxima vez."
+}
+$Digitados = New-Object 'System.Collections.Generic.HashSet[string]'   # site que voce digita (e subdominios) nunca e bloqueado
 $Visitados = New-Object 'System.Collections.Generic.HashSet[string]'   # sites abertos nesta sessao (para o "voltar")
 
 # Buscadores da tela inicial. Sempre abre no DuckDuckGo; trocar vale ate fechar (nada e gravado).
@@ -296,7 +300,7 @@ function Host-De($url) {
 # Confere o dominio e os "pais" dele (a.b.anuncio.com -> b.anuncio.com -> anuncio.com).
 # A regra mais especifica ganha: permitido x bloqueado.
 function Bloqueado($h) {
-  if (-not $h -or $Digitados.Contains($h)) { return $false }
+  if (-not $h -or $Digitados.Contains((Site-De $h))) { return $false }
   while ($h.Contains('.')) {
     if ($Permitidos.Contains($h)) { return $false }
     if ($Bloqueio.Contains($h)) { return $true }
@@ -371,6 +375,51 @@ $Protecao = @'
     Object.defineProperty(Notification, 'permission', { get: function () { return 'denied'; } });
     Notification.requestPermission = function () { return Promise.resolve('denied'); };
   } catch (e) {}
+
+  // Pede para nao rastrear (os mesmos pedidos tambem vao no cabecalho de cada pagina)
+  try {
+    Object.defineProperty(Navigator.prototype, 'doNotTrack', { get: function () { return '1'; } });
+    Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: function () { return true; } });
+  } catch (e) {}
+
+  // Anuncio por cima da pagina: camada fixa grande com iframe ou link de outro site, e link invisivel ou gigante.
+  // E removido no instante em que o site cria, antes de aparecer na tela. Player de video e captcha ficam.
+  var meuSite = location.hostname.split('.').slice(-2).join('.');
+  var confiaveis = /(^|\.)(cloudflare\.com|hcaptcha\.com|recaptcha\.net|google\.com|gstatic\.com)$/;
+  function deFora(url) {
+    try {
+      var h = new URL(url, location.href).hostname;
+      return !!h && h.slice(-meuSite.length) !== meuSite && !confiaveis.test(h);
+    } catch (e) { return false; }
+  }
+  function ehAnuncio(el) {
+    if (el.nodeType !== 1 || el === document.body || el === document.documentElement) return false;
+    if (el.tagName === 'VIDEO' || (el.querySelector && el.querySelector('video'))) return false;
+    var st = getComputedStyle(el);
+    if (st.position !== 'fixed' && st.position !== 'absolute') return false;
+    var r = el.getBoundingClientRect();
+    var grande = r.width * r.height > innerWidth * innerHeight * 0.25;
+    if (el.tagName === 'A' && deFora(el.href) && (grande || +st.opacity < 0.1)) return true;
+    if (st.position === 'fixed' && grande && (parseInt(st.zIndex, 10) || 0) >= 100) {
+      var f = el.tagName === 'IFRAME' ? el : el.querySelector('iframe');
+      var a = el.tagName === 'A' ? el : el.querySelector('a[href]');
+      if ((f && deFora(f.src)) || (a && deFora(a.href))) return true;
+    }
+    return false;
+  }
+  function verificar(el) {
+    if (el.isConnected && ehAnuncio(el)) {
+      el.remove();
+      try { chrome.webview.postMessage('contar'); } catch (e) {}
+    }
+  }
+  new MutationObserver(function (lista) {
+    for (var i = 0; i < lista.length; i++) {
+      var m = lista[i];
+      if (m.type === 'childList') { for (var j = 0; j < m.addedNodes.length; j++) verificar(m.addedNodes[j]); }
+      else if (m.target.parentNode === document.body || m.target.tagName === 'A' || m.target.tagName === 'IFRAME') verificar(m.target);
+    }
+  }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
 
   // WebRTC desligado: ele mostra seu IP real mesmo com VPN
   ['RTCPeerConnection', 'webkitRTCPeerConnection'].forEach(function (n) {
@@ -541,7 +590,8 @@ $Escudo.add_Paint({
   [Windows.Forms.TextRenderer]::DrawText($g, $texto, $FonteEscudo, (New-Object Drawing.Point(($x + $l + (px 9)), [int](($h - $FonteEscudo.Height) / 2))), $Claro)
 })
 (New-Object Windows.Forms.ToolTip).SetToolTip($Escudo,
-  "An$([char]0xFA)ncios, rastreadores, pop-ups e redirecionamentos bloqueados nesta p$([char]0xE1)gina")
+  "An$([char]0xFA)ncios, rastreadores, pop-ups e redirecionamentos bloqueados nesta p$([char]0xE1)gina.`n" +
+  "Lista de bloqueio: $($Bloqueio.Count.ToString('N0')) dom$([char]0xED)nios.")
 function Contar { $script:Bloqueados++; $Escudo.Invalidate() }
 
 $Espaco2 = New-Object Windows.Forms.Panel   # respiro entre o campo e o escudo
@@ -564,7 +614,7 @@ function Ir-Para($t) {
   if ($t -match '^https?://') { $url = $t }
   elseif ($t -notmatch '\s' -and $t -match '^[a-z0-9.-]+\.[a-z]{2,}(/.*)?$') { $url = "https://$t" }
   else { $url = $Buscas[$Busca] + [Uri]::EscapeDataString($t) }
-  [void]$Digitados.Add((Host-De $url))
+  [void]$Digitados.Add((Site-De (Host-De $url)))
   $Web.CoreWebView2.Navigate($url)
   [void]$Web.Focus()
 }
@@ -622,6 +672,7 @@ function Iniciar {
   $core.add_WebResourceRequested({
     param($s, $e)
     if (Bloqueado (Host-De $e.Request.Uri)) { $e.Response = $Ambiente.CreateWebResourceResponse($null, 403, 'Bloqueado', ''); Contar }
+    elseif ($e.ResourceContext -eq 'Document') { $e.Request.Headers.SetHeader('DNT', '1'); $e.Request.Headers.SetHeader('Sec-GPC', '1') }   # nao rastreie
   })
 
   # 2. Uma tela so: nenhuma janela nova abre (pop-up). Clique em algo do proprio site abre aqui mesmo.
@@ -645,9 +696,11 @@ function Iniciar {
     $atual = Host-De $s.Source
     $sozinho = -not $e.IsUserInitiated -and -not $e.IsRedirected -and $atual -and $novo -and
                (Site-De $novo) -ne (Site-De $atual) -and $SitesBusca -notcontains (Site-De $atual) -and
-               -not $Digitados.Contains($novo) -and -not $Visitados.Contains((Site-De $novo))
+               -not $Digitados.Contains((Site-De $novo)) -and -not $Visitados.Contains((Site-De $novo))
     if ($e.Uri -notmatch '^(https?|about|data):' -or (Bloqueado $novo) -or $sozinho) { $e.Cancel = $true; Contar; return }
     Lista-Ligada ($novo -notmatch '(^|\.)youtube\.com$')
+    # Trocou de site: apaga cookies, cache e armazenamento. Todo site abre como se fosse a primeira vez.
+    if ((Site-De $novo) -ne (Site-De $atual)) { [void]$s.Profile.ClearBrowsingDataAsync() }
     $script:Bloqueados = 0; $Escudo.Invalidate()   # pagina nova, contagem nova
   })
 
@@ -680,11 +733,12 @@ function Iniciar {
     }
   })
 
-  # Tela inicial -> app: buscador escolhido e pesquisa. Sites nao falam com o app, so a tela inicial.
+  # Mensagens -> app. Sites so podem pedir "contar" (anuncio removido); buscador e pesquisa so da tela inicial.
   $core.add_WebMessageReceived({
     param($s, $e)
-    if ($e.Source -match '^https?:') { return }
     $m = $e.TryGetWebMessageAsString()
+    if ($m -eq 'contar') { Contar; return }            # a protecao da pagina removeu um anuncio
+    if ($e.Source -match '^https?:') { return }
     if ($m -match '^busca:(.+)$' -and $Buscas.Contains($matches[1])) { $script:Busca = $matches[1] }
     elseif ($m -match '^ir:(.+)$') { Ir-Para $matches[1] }
   })

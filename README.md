@@ -38,13 +38,15 @@ Nenhum programa de terceiro é baixado. O único `.exe` possível é o instalado
 
 ## O que ele faz
 
-- Corta anúncio e rastreador antes de carregar (cerca de 450 mil domínios). Só os pedidos que podem ser anúncio são conferidos; o vídeo passa direto, sem peso.
+- Corta anúncio e rastreador antes de carregar (cerca de 500 mil domínios, lista HaGeZi pro.plus). Só os pedidos que podem ser anúncio são conferidos; o vídeo passa direto, sem peso.
 - Barra o site que joga a aba sozinho para outro site (redirecionamento para anúncio).
+- Remove anúncio por cima da página (camada fixa com anúncio, link invisível por cima do vídeo) no instante em que o site cria, antes de aparecer na tela.
+- A cada troca de site apaga cookies, cache e armazenamento: todo site abre como se fosse a primeira vez. Também pede para não rastrear (DNT e GPC).
 - Bloqueia casas de aposta: o redirecionamento para bet não abre.
 - YouTube sem anúncio: no YouTube a lista sai e entra um bloqueio próprio, que tira os anúncios dos dados do player antes de tocar. Se algum passar, é pulado na hora.
 - Busca no DuckDuckGo (padrão), Google, Bing ou Brave: escolha na tela inicial. Vale até fechar.
 - Não abre janela nova nem pop-up: é uma tela só. Link de outro site que você clica abre na mesma tela; clique falso de script e link invisível por cima do vídeo não.
-- **Escudo** no lado direito da barra: mostra quantos anúncios, rastreadores, pop-ups e redirecionamentos foram bloqueados na página.
+- **Escudo** no lado direito da barra: mostra quantos anúncios, rastreadores, pop-ups e redirecionamentos foram bloqueados na página. Passe o mouse para ver o tamanho da lista carregada.
 - Nenhum arquivo entra ou sai do PC: download cancelado, sem salvar página (Ctrl+S), sem imprimir ou gerar PDF, sem acesso a pastas e sem envio de arquivo.
 - Não salva cookies, cache nem histórico. Tudo é apagado ao fechar, e o cache de DNS do Windows (onde ficam os nomes dos sites visitados) é limpo.
 - Nega notificação, câmera, microfone e localização.
@@ -68,6 +70,7 @@ $PERMITIR = @()   # domínios que nunca bloqueia
 - **Segurança:** nada é baixado, mas nenhum navegador é 100% seguro. Uma falha no próprio motor pode ser explorada por um site, mesmo sem download. No Windows 10/11 o motor se atualiza sozinho; no 7/8 ele está parado desde 2023.
 - **YouTube:** o YouTube muda o player com frequência para driblar bloqueadores. Se os anúncios voltarem, a proteção precisa ser atualizada.
 - Login exigido pelo site não dá para pular.
+- Se a lista não baixar (sem internet), o SafeNav avisa e abre só com o bloqueio básico.
 - Nenhum bloqueador pega 100% dos anúncios. Se passar algum, coloque o domínio em `$BLOQUEAR`.
 - Se um player não carregar, coloque o domínio dele em `$PERMITIR`.
 
