@@ -8,7 +8,6 @@
 #   - webview2-*\    DLLs oficiais do WebView2 (Microsoft, via nuget.org, hash conferido)
 #   - bloqueio-*.txt lista de bloqueio (texto, HaGeZi no GitHub), atualizada a cada 3 dias
 #   - SafeNav.ico    icone do atalho
-#   - busca.txt      buscador escolhido na tela inicial
 # Historico, cookies e cache ficam numa pasta temporaria apagada ao fechar.
 # Nada e instalado no Windows. Para remover: apague este arquivo, o atalho e a pasta SafeNav-dados.
 
@@ -156,14 +155,18 @@ try {
   if (-not (Test-Path $ListaArq) -or (Get-Item $ListaArq).LastWriteTime -lt (Get-Date).AddDays(-3)) {
     Status 'Atualizando a lista de bloqueio...'
     $dominios = New-Object 'System.Collections.Generic.HashSet[string]'
+    $completa = $true
     foreach ($url in $Listas) {
       try {
         Baixar $url "$Pasta\lista.tmp"
-        foreach ($l in [IO.File]::ReadAllLines("$Pasta\lista.tmp")) { if ($l -and $l[0] -ne '#') { [void]$dominios.Add($l.Trim()) } }
-      } catch {}   # sem internet: segue com a lista antiga
+        $linhas = [IO.File]::ReadAllLines("$Pasta\lista.tmp") -notmatch '^(#|\s*$)'   # tira comentarios e linhas vazias
+        if ($linhas.Count -lt 1000) { throw 'lista vazia' }
+        $dominios.UnionWith([string[]]$linhas)
+      } catch { $completa = $false }
     }
     Remove-Item "$Pasta\lista.tmp" -ErrorAction SilentlyContinue
-    if ($dominios.Count -gt 1000) { [IO.File]::WriteAllLines($ListaArq, [string[]]@($dominios)) }
+    # So troca a lista se baixou todas as partes. Se faltou alguma (sem internet...), fica a anterior.
+    if ($completa) { [IO.File]::WriteAllLines($ListaArq, [string[]]@($dominios)) }
   }
 } catch {
   $Aviso.Close()
@@ -265,8 +268,9 @@ if (Test-Path $ListaArq) { $Bloqueio.UnionWith([string[]][IO.File]::ReadAllLines
 foreach ($d in ($Base -split ' ') + $BLOQUEAR) { [void]$Bloqueio.Add($d) }
 foreach ($d in ($BasePermitidos -split ' ') + $PERMITIR) { [void]$Permitidos.Add($d) }
 $Digitados = New-Object 'System.Collections.Generic.HashSet[string]'   # o que voce digita nunca e bloqueado
+$Visitados = New-Object 'System.Collections.Generic.HashSet[string]'   # sites abertos nesta sessao (para o "voltar")
 
-# Buscadores da tela inicial. A escolha fica em SafeNav-dados\busca.txt (so a preferencia, nada de historico).
+# Buscadores da tela inicial. Sempre abre no DuckDuckGo; trocar vale ate fechar (nada e gravado).
 $Buscas = [ordered]@{
   'DuckDuckGo' = 'https://duckduckgo.com/?kae=d&k1=-1&q='
   'Google'     = 'https://www.google.com/search?q='
@@ -274,10 +278,7 @@ $Buscas = [ordered]@{
   'Brave'      = 'https://search.brave.com/search?q='
 }
 $Busca = 'DuckDuckGo'
-if (Test-Path "$Pasta\busca.txt") {
-  $salvo = Get-Content "$Pasta\busca.txt" | Select-Object -First 1
-  if ($Buscas.Contains("$salvo")) { $Busca = $salvo }
-}
+$SitesBusca = 'duckduckgo.com', 'google.com', 'bing.com', 'brave.com'   # resultado de busca pode redirecionar
 
 # "player.site.com.br" -> "site.com.br"; "www.site.com" -> "site.com"
 function Site-De($h) {
@@ -407,6 +408,30 @@ $Protecao = @'
     }, 250);
   }
 
+  // Nada de arquivo entrando ou saindo do PC: sem imprimir/PDF, sem acesso a arquivos e pastas, sem envio de arquivo
+  window.print = function () {};
+  ['showSaveFilePicker', 'showOpenFilePicker', 'showDirectoryPicker'].forEach(function (n) {
+    try { Object.defineProperty(window, n, { value: undefined }); } catch (e) {}
+  });
+  document.addEventListener('click', function (e) {
+    if (e.target && e.target.closest && e.target.closest('input[type=file]')) e.preventDefault();
+  }, true);
+  try { HTMLInputElement.prototype.showPicker = function () {}; } catch (e) {}
+  ['dragover', 'drop'].forEach(function (n) {
+    window.addEventListener(n, function (e) { if (e.dataTransfer && e.dataTransfer.types.indexOf('Files') >= 0) e.preventDefault(); }, true);
+  });
+
+  // Link de verdade que abriria outra janela (target=_blank): abre aqui mesmo, na mesma tela.
+  // Ficam de fora o clique falso de script e o link invisivel ou gigante por cima da pagina (truques de anuncio).
+  document.addEventListener('click', function (e) {
+    if (!e.isTrusted || e.button !== 0) return;
+    var a = e.target && e.target.closest && e.target.closest('a[href]');
+    if (!a || !/^https?:/i.test(a.href) || !a.target || /^_(self|parent|top)$/i.test(a.target)) return;
+    var r = a.getBoundingClientRect();
+    if (r.width * r.height > innerWidth * innerHeight * 0.4 || getComputedStyle(a).opacity === '0') return;
+    a.target = window.top === window ? '_self' : '_top';
+  }, true);
+
   // Botao "Isolar video": coloca so o <video> em tela cheia. O que o site poe por cima fica para tras.
   var botao = null, alvo = null, timer = 0;
   function criarBotao() {
@@ -498,8 +523,32 @@ $Txt.add_LostFocus({ $Caixa.Invalidate() })
 $Espaco = New-Object Windows.Forms.Panel   # respiro entre "Inicio" e o campo
 $Espaco.Dock = 'Left'; $Espaco.Width = px 10
 
+# Escudo do lado direito: quantas coisas foram bloqueadas nesta pagina (como nos bloqueadores de anuncio)
+$Bloqueados = 0
+$Escudo = New-Object Windows.Forms.Panel
+$Escudo.Dock = 'Right'; $Escudo.Width = px 150
+$FonteEscudo = New-Object Drawing.Font('Segoe UI Semibold', 10)
+$Escudo.add_Paint({
+  param($s, $e)
+  $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'
+  $h = $s.Height; $x = px 16; $l = px 16; $y = [int](($h - (px 19)) / 2)
+  $cor = if ($Bloqueados) { $Verm } else { $Linha }
+  $g.FillPolygon((New-Object Drawing.SolidBrush $cor), [Drawing.Point[]]@(
+    (New-Object Drawing.Point($x, $y)), (New-Object Drawing.Point(($x + $l), $y)),
+    (New-Object Drawing.Point(($x + $l), ($y + (px 9)))), (New-Object Drawing.Point(($x + $l / 2), ($y + (px 19)))),
+    (New-Object Drawing.Point($x, ($y + (px 9))))))
+  $texto = if ($Bloqueados -eq 1) { '1 bloqueado' } else { "$Bloqueados bloqueados" }
+  [Windows.Forms.TextRenderer]::DrawText($g, $texto, $FonteEscudo, (New-Object Drawing.Point(($x + $l + (px 9)), [int](($h - $FonteEscudo.Height) / 2))), $Claro)
+})
+(New-Object Windows.Forms.ToolTip).SetToolTip($Escudo,
+  "An$([char]0xFA)ncios, rastreadores, pop-ups e redirecionamentos bloqueados nesta p$([char]0xE1)gina")
+function Contar { $script:Bloqueados++; $Escudo.Invalidate() }
+
+$Espaco2 = New-Object Windows.Forms.Panel   # respiro entre o campo e o escudo
+$Espaco2.Dock = 'Right'; $Espaco2.Width = px 6
+
 # Ordem do Dock: o ultimo adicionado fica mais na borda
-$Barra.Controls.AddRange(@($Caixa, $Espaco, $BtnInicio, $Logo))
+$Barra.Controls.AddRange(@($Caixa, $Espaco2, $Escudo, $Espaco, $BtnInicio, $Logo))
 
 $Web = New-Object Microsoft.Web.WebView2.WinForms.WebView2
 $Web.Dock = 'Fill'
@@ -531,6 +580,18 @@ function Esperar($tarefa) {
   if ($tarefa.GetType().IsGenericType) { return $tarefa.Result }
 }
 
+# Liga/desliga a conferencia da lista. So os tipos de pedido que podem ser anuncio.
+$TiposConferidos = 'Document', 'Script', 'Image', 'XmlHttpRequest', 'Fetch', 'Ping', 'Other'
+$ListaAtiva = $false
+function Lista-Ligada($ligar) {
+  if ($ligar -eq $script:ListaAtiva) { return }
+  foreach ($tipo in $TiposConferidos) {
+    if ($ligar) { $Web.CoreWebView2.AddWebResourceRequestedFilter('*', $tipo) }
+    else { $Web.CoreWebView2.RemoveWebResourceRequestedFilter('*', $tipo) }
+  }
+  $script:ListaAtiva = $ligar
+}
+
 function Iniciar {
   # Motor: modo privado (cookies, cache e historico so na memoria), menos trafego de fundo, WebRTC sem vazar IP
   $argumentos = '--disable-background-networking --disable-sync --no-pings --force-webrtc-ip-handling-policy=disable_non_proxied_udp'
@@ -549,17 +610,22 @@ function Iniciar {
   $core.Settings.IsPasswordAutosaveEnabled = $false
   $core.Settings.IsGeneralAutofillEnabled = $false
   $core.Settings.AreDefaultScriptDialogsEnabled = $false
+  $core.Settings.AreBrowserAcceleratorKeysEnabled = $false   # sem Ctrl+S (salvar pagina) e Ctrl+P (imprimir/PDF)
+  $Web.AllowExternalDrop = $false                            # arrastar arquivo do PC para a pagina nao envia nada
   $core.Profile.PreferredColorScheme = 'Dark'
   $null = Esperar ($core.AddScriptToExecuteOnDocumentCreatedAsync($Protecao))
 
-  # 1. Anuncio e rastreador: cortados antes de carregar
-  $core.AddWebResourceRequestedFilter('*', 'All')
+  # 1. Anuncio e rastreador: cortados antes de carregar.
+  #    So os tipos que podem ser anuncio passam pela lista; pedacos de video, fontes e CSS vao direto (mais leve).
+  #    No YouTube a lista fica desligada: o anuncio vem do mesmo servidor do video, quem tira e a protecao da pagina.
+  Lista-Ligada $true
   $core.add_WebResourceRequested({
     param($s, $e)
-    if (Bloqueado (Host-De $e.Request.Uri)) { $e.Response = $Ambiente.CreateWebResourceResponse($null, 403, 'Bloqueado', '') }
+    if (Bloqueado (Host-De $e.Request.Uri)) { $e.Response = $Ambiente.CreateWebResourceResponse($null, 403, 'Bloqueado', ''); Contar }
   })
 
-  # 2. Uma tela so: nenhuma janela nova abre (pop-up). Link do proprio site abre aqui mesmo.
+  # 2. Uma tela so: nenhuma janela nova abre (pop-up). Clique em algo do proprio site abre aqui mesmo.
+  #    (Link de outro site clicado por voce nem chega aqui: a protecao da pagina abre ele na mesma tela.)
   $core.add_NewWindowRequested({
     param($s, $e)
     $e.Handled = $true
@@ -567,13 +633,22 @@ function Iniciar {
     $novo = Host-De $e.Uri
     if ($e.IsUserInitiated -and $atual -and $novo -and (Site-De $novo) -eq (Site-De $atual) -and -not (Bloqueado $novo)) {
       $s.Navigate($e.Uri)
-    }
+    } else { Contar }
   })
 
-  # 3. So endereco web: arquivo do PC, programa externo (ms-store:, magnet:...) e redirecionamento para anuncio sao barrados
+  # 3. So endereco web: arquivo do PC, programa externo (ms-store:, magnet:...) e site da lista sao barrados.
+  #    Tambem barra o site que joga a aba sozinho para outro site (redirecionamento para anuncio):
+  #    so passa o que voce digitou ou clicou, redirecionamento do servidor, saida de buscador ou site ja visitado (voltar).
   $core.add_NavigationStarting({
     param($s, $e)
-    if ($e.Uri -notmatch '^(https?|about|data):' -or (Bloqueado (Host-De $e.Uri))) { $e.Cancel = $true }
+    $novo = Host-De $e.Uri
+    $atual = Host-De $s.Source
+    $sozinho = -not $e.IsUserInitiated -and -not $e.IsRedirected -and $atual -and $novo -and
+               (Site-De $novo) -ne (Site-De $atual) -and $SitesBusca -notcontains (Site-De $atual) -and
+               -not $Digitados.Contains($novo) -and -not $Visitados.Contains((Site-De $novo))
+    if ($e.Uri -notmatch '^(https?|about|data):' -or (Bloqueado $novo) -or $sozinho) { $e.Cancel = $true; Contar; return }
+    Lista-Ligada ($novo -notmatch '(^|\.)youtube\.com$')
+    $script:Bloqueados = 0; $Escudo.Invalidate()   # pagina nova, contagem nova
   })
 
   # 4. Nada de download
@@ -610,13 +685,14 @@ function Iniciar {
     param($s, $e)
     if ($e.Source -match '^https?:') { return }
     $m = $e.TryGetWebMessageAsString()
-    if ($m -match '^busca:(.+)$' -and $Buscas.Contains($matches[1])) { $script:Busca = $matches[1]; Set-Content "$Pasta\busca.txt" $Busca }
+    if ($m -match '^busca:(.+)$' -and $Buscas.Contains($matches[1])) { $script:Busca = $matches[1] }
     elseif ($m -match '^ir:(.+)$') { Ir-Para $matches[1] }
   })
 
   # Barra de endereco e titulo acompanham a pagina
   $core.add_SourceChanged({
     param($s, $e)
+    $h = Host-De $s.Source; if ($h) { [void]$Visitados.Add((Site-De $h)) }
     if (-not $Txt.Focused) { $Txt.Text = if ($s.Source -match '^https?://') { $s.Source } else { '' } }
   })
   $core.add_DocumentTitleChanged({

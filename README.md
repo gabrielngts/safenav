@@ -30,20 +30,22 @@ Tudo vai para a pasta `SafeNav-dados`, ao lado do arquivo:
 - **WebView2**: as DLLs oficiais da Microsoft (versão 1.0.1518.46), do nuget.org, com o hash conferido.
 - **Motor WebView2**: só se faltar (Windows 7/8). O SafeNav pergunta antes, confere a assinatura da Microsoft e mostra o instalador.
 - **Lista de bloqueio**: um arquivo de texto com anúncios, rastreadores e casas de aposta ([HaGeZi](https://github.com/hagezi/dns-blocklists)), atualizado a cada 3 dias.
-- **`SafeNav.ico`** (ícone do atalho) e **`busca.txt`** (o buscador que você escolheu).
+- **`SafeNav.ico`**: o ícone do atalho.
 
-Histórico, cookies e cache ficam numa pasta temporária que é apagada ao fechar.
+Isso é só o programa. **Nenhum dado seu fica salvo:** histórico, cookies, cache, senhas, downloads e até o buscador escolhido não são gravados. O motor exige uma pasta enquanto está aberto; ela fica no TEMP e é apagada ao fechar (se o PC desligar com o SafeNav aberto, é apagada na próxima abertura).
 
 Nenhum programa de terceiro é baixado. O único `.exe` possível é o instalador oficial do motor, e só se ele faltar e você confirmar. Para remover, apague o `SafeNav.ps1`, o atalho e a pasta `SafeNav-dados`.
 
 ## O que ele faz
 
-- Corta anúncio e rastreador antes de carregar (cerca de 450 mil domínios).
+- Corta anúncio e rastreador antes de carregar (cerca de 450 mil domínios). Só os pedidos que podem ser anúncio são conferidos; o vídeo passa direto, sem peso.
+- Barra o site que joga a aba sozinho para outro site (redirecionamento para anúncio).
 - Bloqueia casas de aposta: o redirecionamento para bet não abre.
-- YouTube sem anúncio: os anúncios são tirados dos dados do player antes de tocar. Se algum passar, é pulado na hora.
-- Busca no DuckDuckGo, Google, Bing ou Brave: escolha na tela inicial. A escolha fica em `SafeNav-dados\busca.txt`.
-- Não abre janela nova nem pop-up: é uma tela só.
-- Não baixa nenhum arquivo.
+- YouTube sem anúncio: no YouTube a lista sai e entra um bloqueio próprio, que tira os anúncios dos dados do player antes de tocar. Se algum passar, é pulado na hora.
+- Busca no DuckDuckGo (padrão), Google, Bing ou Brave: escolha na tela inicial. Vale até fechar.
+- Não abre janela nova nem pop-up: é uma tela só. Link de outro site que você clica abre na mesma tela; clique falso de script e link invisível por cima do vídeo não.
+- **Escudo** no lado direito da barra: mostra quantos anúncios, rastreadores, pop-ups e redirecionamentos foram bloqueados na página.
+- Nenhum arquivo entra ou sai do PC: download cancelado, sem salvar página (Ctrl+S), sem imprimir ou gerar PDF, sem acesso a pastas e sem envio de arquivo.
 - Não salva cookies, cache nem histórico. Tudo é apagado ao fechar, e o cache de DNS do Windows (onde ficam os nomes dos sites visitados) é limpo.
 - Nega notificação, câmera, microfone e localização.
 - **Isolar vídeo**: passe o mouse no vídeo e clique no botão para ver só ele em tela cheia, sem nada do site por cima.
