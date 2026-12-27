@@ -47,3 +47,7 @@ $PERMITIR = @()   # domínios que nunca bloqueia
 - Login exigido pelo site não dá para pular.
 - Nenhum bloqueador pega 100% dos anúncios. Se passar algum, coloque o domínio em `$BLOQUEAR`.
 - Se um player não carregar, coloque o domínio dele em `$PERMITIR`.
+
+## Licença
+
+MIT. Código livre: use, copie, modifique e distribua à vontade. Veja [LICENSE](LICENSE).

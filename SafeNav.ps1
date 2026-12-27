@@ -1,5 +1,5 @@
 # SafeNav - navegador simples para ver video sem anuncio.
-# Codigo aberto: https://github.com/gabrielngts/safenav
+# Codigo aberto (licenca MIT): https://github.com/gabrielngts/safenav
 #
 # Como abrir: botao direito neste arquivo > "Executar com o PowerShell".
 # Na 1a vez ele baixa, para a pasta SafeNav-dados ao lado deste arquivo:
@@ -92,6 +92,7 @@ function Baixar($url, $arquivo) {
 
 try {
   New-Item -ItemType Directory -Force $Pasta | Out-Null
+  Remove-Item "$env:TEMP\SafeNav-*" -Recurse -Force -ErrorAction SilentlyContinue   # sobra de sessao que caiu
 
   # DLLs do WebView2 (pacote oficial da Microsoft no nuget.org)
   if (-not (Test-Path "$Lib\Microsoft.Web.WebView2.WinForms.dll")) {
@@ -346,7 +347,7 @@ function Ir-Para($t) {
   else { $url = 'https://duckduckgo.com/?q=' + [Uri]::EscapeDataString($t) + '&kae=d&k1=-1' }
   [void]$Digitados.Add((Host-De $url))
   $Web.CoreWebView2.Navigate($url)
-  $Web.Focus()
+  [void]$Web.Focus()
 }
 
 $Txt.add_KeyDown({ param($s, $e) if ($e.KeyCode -eq 'Enter') { $e.SuppressKeyPress = $true; Ir-Para $Txt.Text } })
