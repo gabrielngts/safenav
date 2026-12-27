@@ -1,0 +1,14 @@
+{
+  "busca": "https://duckduckgo.com/?q={q}&kae=d&k1=-1&kak=-1&kax=-1&kaq=-1&kap=-1&kao=-1&kau=-1",
+  "rastreamento": "estrito",
+  "bloquear_webrtc": true,
+  "extensoes": true,
+  "atualizar_listas_dias": 3,
+  "vpn": {
+    "ativo": false,
+    "modo": "warp",
+    "porta": 40000,
+    "proxy": "socks5://127.0.0.1:9050"
+  },
+  "favoritos": []
+}
