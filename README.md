@@ -40,6 +40,7 @@ Nenhum programa de terceiro é baixado. O único `.exe` possível é o instalado
 
 - Corta anúncio e rastreador antes de carregar (cerca de 450 mil domínios).
 - Bloqueia casas de aposta: o redirecionamento para bet não abre.
+- YouTube sem anúncio: os anúncios são tirados dos dados do player antes de tocar. Se algum passar, é pulado na hora.
 - Busca no DuckDuckGo, Google, Bing ou Brave: escolha na tela inicial. A escolha fica em `SafeNav-dados\busca.txt`.
 - Não abre janela nova nem pop-up: é uma tela só.
 - Não baixa nenhum arquivo.
@@ -63,6 +64,7 @@ $PERMITIR = @()   # domínios que nunca bloqueia
 
 - **Rastro no PC:** o histórico de navegação não fica salvo. Mas o próprio Windows registra que o PowerShell foi aberto, e o provedor de internet e o roteador veem quais sites você acessou. Para esconder isso da rede, use VPN.
 - **Segurança:** nada é baixado, mas nenhum navegador é 100% seguro. Uma falha no próprio motor pode ser explorada por um site, mesmo sem download. No Windows 10/11 o motor se atualiza sozinho; no 7/8 ele está parado desde 2023.
+- **YouTube:** o YouTube muda o player com frequência para driblar bloqueadores. Se os anúncios voltarem, a proteção precisa ser atualizada.
 - Login exigido pelo site não dá para pular.
 - Nenhum bloqueador pega 100% dos anúncios. Se passar algum, coloque o domínio em `$BLOQUEAR`.
 - Se um player não carregar, coloque o domínio dele em `$PERMITIR`.
@@ -75,7 +77,7 @@ O `SafeNav.ps1` é lido de cima para baixo, em blocos marcados com `# ===`:
 2. **Janela do Windows** e **preparar**: esconde a janela preta do PowerShell, deixa o texto nítido, baixa e confere o WebView2 e as listas.
 3. **Ícone e atalho**: desenha o ícone e cria o atalho.
 4. **Bloqueio**: a função `Bloqueado` confere cada endereço na lista.
-5. **Tela inicial** e **proteção em toda página**: o HTML da tela inicial e o script que nega notificação, desliga o WebRTC e cria o botão Isolar vídeo.
+5. **Tela inicial** e **proteção em toda página**: o HTML da tela inicial e o script que nega notificação, desliga o WebRTC, tira os anúncios do YouTube e cria o botão Isolar vídeo.
 6. **Janela** e **navegação**: a janela e a barra de cima. No fim, a função `Iniciar` liga as regras numeradas de 1 a 8 (bloqueio, pop-up, download, permissões e outras).
 
 ## Licença

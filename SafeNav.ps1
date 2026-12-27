@@ -71,8 +71,21 @@ Add-Type -Namespace SafeNav -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int modo);
 [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int valor, int tam);
 [DllImport("shell32.dll")] public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder nome, int tam);
 '@
-[void][SafeNav.Win]::ShowWindow([SafeNav.Win]::GetConsoleWindow(), 0)   # esconde a janela preta do PowerShell
+
+# Esconde a janela preta do PowerShell. No Windows 11 ela abre dentro do Terminal do Windows, que nao deixa esconder:
+# nesse caso o SafeNav se reabre num console classico (conhost), ja escondido, e este fecha.
+$Conhost = "$env:SystemRoot\System32\conhost.exe"
+$console = [SafeNav.Win]::GetConsoleWindow()
+$classe = New-Object Text.StringBuilder 64
+[void][SafeNav.Win]::GetClassName($console, $classe, 64)
+if ($console -ne [IntPtr]::Zero -and $classe.ToString() -ne 'ConsoleWindowClass' -and -not $env:SAFENAV_REABERTO -and (Test-Path $Conhost)) {
+  $env:SAFENAV_REABERTO = '1'   # evita reabrir de novo
+  Start-Process $Conhost -ArgumentList "`"$PSHOME\powershell.exe`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
+  exit 0
+}
+[void][SafeNav.Win]::ShowWindow($console, 0)
 [void][SafeNav.Win]::SetProcessDPIAware()                                 # texto nitido em tela de alta resolucao
 [void][SafeNav.Win]::SetCurrentProcessExplicitAppUserModelID('SafeNav')   # icone proprio na barra de tarefas
 [Windows.Forms.Application]::EnableVisualStyles()
@@ -231,9 +244,14 @@ function Salvar-Icone($arquivo) {
 try {
   if (-not (Test-Path "$Pasta\SafeNav.ico")) { Salvar-Icone "$Pasta\SafeNav.ico" }
   $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $PSScriptRoot 'SafeNav.lnk'))
-  $lnk.TargetPath = "$PSHOME\powershell.exe"
   # Bypass so para este processo: e o mesmo que o "Executar com o PowerShell" do Windows faz
-  $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
+  $comando = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
+  if ([Environment]::OSVersion.Version.Major -ge 10) {
+    # Windows 10/11: abre pelo console classico, que fica escondido (o Terminal do Windows apareceria)
+    $lnk.TargetPath = $Conhost; $lnk.Arguments = "`"$PSHOME\powershell.exe`" $comando"
+  } else {
+    $lnk.TargetPath = "$PSHOME\powershell.exe"; $lnk.Arguments = $comando
+  }
   $lnk.WorkingDirectory = $PSScriptRoot
   $lnk.IconLocation = "$Pasta\SafeNav.ico"
   $lnk.Description = 'SafeNav - so o video'
@@ -357,6 +375,37 @@ $Protecao = @'
   ['RTCPeerConnection', 'webkitRTCPeerConnection'].forEach(function (n) {
     try { Object.defineProperty(window, n, { value: undefined }); } catch (e) {}
   });
+
+  // YouTube: o anuncio vem do mesmo servidor do video, entao a lista de bloqueio nao pega.
+  // Aqui os anuncios sao tirados dos dados do player antes dele ler (como faz o uBlock Origin).
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+    var limpar = function (o) {
+      if (o && typeof o === 'object') {
+        ['adPlacements', 'playerAds', 'adSlots'].forEach(function (k) { delete o[k]; });
+        if (o.playerResponse) limpar(o.playerResponse);
+      }
+      return o;
+    };
+    var parse = JSON.parse;
+    JSON.parse = function () { return limpar(parse.apply(this, arguments)); };
+    var json = Response.prototype.json;
+    Response.prototype.json = function () { return json.apply(this, arguments).then(limpar); };
+    var inicial;
+    try {
+      Object.defineProperty(window, 'ytInitialPlayerResponse', {
+        configurable: true, get: function () { return inicial; }, set: function (v) { inicial = limpar(v); }
+      });
+    } catch (e) {}
+    // Se algum anuncio passar mesmo assim: pula para o fim dele e clica em "Pular"
+    setInterval(function () {
+      var p = document.querySelector('.html5-video-player.ad-showing');
+      if (!p) return;
+      var v = p.querySelector('video');
+      if (v && isFinite(v.duration)) v.currentTime = v.duration;
+      var pular = p.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern');
+      if (pular) pular.click();
+    }, 250);
+  }
 
   // Botao "Isolar video": coloca so o <video> em tela cheia. O que o site poe por cima fica para tras.
   var botao = null, alvo = null, timer = 0;
