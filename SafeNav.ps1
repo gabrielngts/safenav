@@ -853,8 +853,61 @@ function Contar { $script:Bloqueados++; $Escudo.Invalidate() }
 $Espaco2 = New-Object Windows.Forms.Panel   # respiro entre o campo e o escudo
 $Espaco2.Dock = 'Right'; $Espaco2.Width = px 6
 
+# Botao VPN: liga e desliga o Cloudflare WARP (VPN gratis, sem limite de dados), se estiver instalado.
+# O SafeNav nao instala nem embute VPN: so aperta o botao do app oficial (warp-cli). Vale para o PC inteiro.
+$WarpCli = Join-Path $env:ProgramFiles 'Cloudflare\Cloudflare WARP\warp-cli.exe'
+function Warp($comando) {
+  $ErrorActionPreference = 'Continue'   # o warp-cli escreve avisos no stderr; nao e erro
+  & $WarpCli --accept-tos $comando.Split(' ') 2>&1 | Out-String
+}
+function Vpn-Ligada { (Test-Path $WarpCli) -and ((Warp 'status') -match '\bConnected\b') }
+
+$BtnVpn = New-Object Windows.Forms.Label
+$BtnVpn.Dock = 'Right'; $BtnVpn.Width = px 86; $BtnVpn.TextAlign = 'MiddleCenter'; $BtnVpn.Cursor = 'Hand'
+$BtnVpn.Font = New-Object Drawing.Font('Segoe UI Semibold', 9.5)
+function Mostrar-Vpn($texto) {
+  if (-not $texto) { $texto = if (Vpn-Ligada) { 'VPN  ON' } else { 'VPN  OFF' } }
+  $BtnVpn.Text = $texto
+  $ligada = $texto -eq 'VPN  ON'
+  $BtnVpn.BackColor = if ($ligada) { $Verm } else { $Linha }
+  $BtnVpn.ForeColor = if ($ligada) { [Drawing.Color]::White } else { [Drawing.ColorTranslator]::FromHtml('#9AA3AD') }
+}
+(New-Object Windows.Forms.ToolTip).SetToolTip($BtnVpn,
+  (Frase 'Free VPN (Cloudflare WARP). Changes your IP for the whole PC.' `
+         'VPN grátis (Cloudflare WARP). Troca o seu IP no PC inteiro.' `
+         'VPN gratis (Cloudflare WARP). Cambia tu IP en todo el PC.'))
+
+# Depois do clique, o WARP leva alguns segundos para conectar: confere o estado ate mudar
+$VpnTimer = New-Object Windows.Forms.Timer
+$VpnTimer.Interval = 700
+$VpnTimer.add_Tick({
+  $script:VpnTentativas++
+  if ((Vpn-Ligada) -eq $script:VpnQuer -or $script:VpnTentativas -ge 20) { $VpnTimer.Stop(); Mostrar-Vpn }
+})
+$BtnVpn.add_Click({
+  if (-not (Test-Path $WarpCli)) {
+    if (Mensagem 'To use the VPN, install Cloudflare WARP (free, official app). Open the download page?' `
+                 'Para usar a VPN, instale o Cloudflare WARP (grátis, app oficial). Abrir a página de download?' `
+                 'Para usar la VPN, instala Cloudflare WARP (gratis, app oficial). ¿Abrir la página de descarga?' -Pergunta) {
+      Start-Process 'https://one.one.one.one/'
+    }
+    return
+  }
+  $script:VpnQuer = -not (Vpn-Ligada)
+  if ($script:VpnQuer) {
+    if ((Warp 'status') -match 'Registration Missing') { [void](Warp 'registration new') }   # primeira vez no WARP
+    [void](Warp 'connect')
+  } else { [void](Warp 'disconnect') }
+  Mostrar-Vpn 'VPN  ...'
+  $script:VpnTentativas = 0; $VpnTimer.Start()
+})
+Mostrar-Vpn
+
+$Espaco3 = New-Object Windows.Forms.Panel   # respiro entre o escudo e o botao VPN
+$Espaco3.Dock = 'Right'; $Espaco3.Width = px 8
+
 # Ordem do Dock: o ultimo adicionado fica mais na borda
-$Barra.Controls.AddRange(@($Caixa, $Espaco2, $Escudo, $Espaco, $BtnInicio, $BtnVoltar, $Logo))
+$Barra.Controls.AddRange(@($Caixa, $Espaco2, $Escudo, $Espaco3, $BtnVpn, $Espaco, $BtnInicio, $BtnVoltar, $Logo))
 
 $Web = New-Object Microsoft.Web.WebView2.WinForms.WebView2
 $Web.Dock = 'Fill'

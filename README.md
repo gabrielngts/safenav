@@ -23,12 +23,16 @@ Funciona no Windows 10 e 11. No 7 SP1, 8 e 8.1 também abre, mas o motor parou e
 
 Na pasta `SafeNav-dados` fica só o programa: o WebView2 da Microsoft, as listas e o ícone. Para remover, apague a pasta, o atalho e o `SafeNav.ps1`.
 
+## VPN
+
+O botão **VPN ON/OFF** liga e desliga o [Cloudflare WARP](https://one.one.one.one/), grátis e sem limite de dados. Se você não tiver o WARP, o botão abre a página de download. Vale para o PC inteiro e continua ligada depois de fechar o SafeNav.
+
 ## Ajustes
 
 No topo do `SafeNav.ps1`:
 
 ```powershell
-$PROXY    = ''    # sua VPN/proxy, ex.: 'socks5://127.0.0.1:40000'
+$PROXY    = ''    # outra VPN/proxy, só para o SafeNav, ex.: 'socks5://127.0.0.1:40000'
 $BLOQUEAR = @()   # passou um anúncio? coloque o domínio aqui
 $PERMITIR = @()   # um player não carrega? coloque o domínio dele aqui
 ```
@@ -38,7 +42,7 @@ $PERMITIR = @()   # um player não carrega? coloque o domínio dele aqui
 - Nenhum bloqueador pega 100%, e às vezes uma janela legítima do site pode sumir.
 - O YouTube muda sempre. Se os anúncios voltarem, o SafeNav precisa ser atualizado.
 - Login não funciona bem, porque os cookies são apagados.
-- Seu provedor ainda vê os sites que você abre. Para esconder isso, use VPN.
+- Sem VPN, seu provedor vê os sites que você abre. Com o WARP, quem vê o tráfego é a Cloudflare.
 
 ## Licença
 
