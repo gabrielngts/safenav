@@ -132,23 +132,21 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName System.Drawing, System.IO.Compression.FileSystem
 
-# SDK do WebView2. No Windows 10/11 vai o novo, que confere a lista tambem dentro de iframe de outro site.
-# No 7/8 vai o de jan/2023: o mais novo que conversa com o motor 109 (ultimo deles) e roda com .NET 4.5.
-if ([Environment]::OSVersion.Version.Major -ge 10 -and $net -ge 394802) {   # 394802 = .NET 4.6.2
-  $SdkVersao = '1.0.2903.40'; $SdkNet = 'net462'
-  $SdkHash   = 'EF128016DD1E51C59178C827ED5B8AA3322C57AFA8675D930F8109505542AD74'
-} else {
-  $SdkVersao = '1.0.1518.46'; $SdkNet = 'net45'
-  $SdkHash   = '63020B2D569D09A2098AE1CA20DD4CC281885F794AA00FC8812C6AB52DD49618'
-}
+# SDK de jan/2023: o mais novo que conversa com o motor 109 (ultimo do Windows 7/8). Roda com .NET 4.5.
+$SdkVersao = '1.0.1518.46'
+$SdkHash   = '63020B2D569D09A2098AE1CA20DD4CC281885F794AA00FC8812C6AB52DD49618'
 
 $Pasta    = Join-Path $PSScriptRoot 'SafeNav-dados'
 $Lib      = Join-Path $Pasta "webview2-$SdkVersao"
+$ListaArq = Join-Path $Pasta 'bloqueio-v3.txt'   # v3: lista pro.plus (mais forte) + casas de aposta
 $Sessao   = Join-Path $env:TEMP ('SafeNav-' + [Guid]::NewGuid().ToString('N'))   # perfil da sessao, apagado ao fechar
 
-# Listas HaGeZi. Cada uma fica no seu arquivo e se atualiza sozinha: se uma falhar, as outras seguem.
-$ListaUrl = 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/{0}-onlydomains.txt'
-$Listas   = 'pro.plus', 'popupads', 'tif.mini', 'gambling.medium'   # a ultima e a de casas de aposta
+$Listas = @(
+  'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro.plus-onlydomains.txt',
+  'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt',
+  'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.mini-onlydomains.txt',
+  'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/gambling.medium-onlydomains.txt'   # casas de aposta
+)
 # Bloqueios que ja vem no arquivo (pop-under, anuncio e rastreador mais comuns)
 $Base = 'popads.net popcash.net propellerads.com propu.sh monetag.com onclickads.net onclkds.com adsterra.com ' +
         'a-ads.com adcash.com exoclick.com exosrv.com exdynsrv.com realsrv.com magsrv.com juicyads.com ' +
@@ -236,7 +234,7 @@ function Baixar($url, $arquivo) {
 try {
   New-Item -ItemType Directory -Force $Pasta | Out-Null
   Remove-Item "$env:TEMP\SafeNav-*" -Recurse -Force -ErrorAction SilentlyContinue   # sobra de sessao que caiu
-  Remove-Item "$Pasta\webview2", "$Pasta\bloqueio.txt", "$Pasta\bloqueio-v2.txt", "$Pasta\bloqueio-v3.txt", "$Pasta\busca.txt" -Recurse -Force -ErrorAction SilentlyContinue   # sobras de versao antiga
+  Remove-Item "$Pasta\webview2", "$Pasta\bloqueio.txt", "$Pasta\bloqueio-v2.txt", "$Pasta\busca.txt" -Recurse -Force -ErrorAction SilentlyContinue   # sobras de versao antiga
 
   # DLLs do WebView2 (pacote oficial da Microsoft no nuget.org)
   if (-not (Test-Path "$Lib\Microsoft.Web.WebView2.WinForms.dll")) {
@@ -249,26 +247,31 @@ try {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue   # sobra de uma tentativa que falhou
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)
     New-Item -ItemType Directory -Force $Lib | Out-Null
-    Copy-Item "$tmp\lib\$SdkNet\Microsoft.Web.WebView2.Core.dll", "$tmp\lib\$SdkNet\Microsoft.Web.WebView2.WinForms.dll" $Lib
+    Copy-Item "$tmp\lib\net45\Microsoft.Web.WebView2.Core.dll", "$tmp\lib\net45\Microsoft.Web.WebView2.WinForms.dll" $Lib
     foreach ($a in 'x64', 'x86', 'arm64') {
       New-Item -ItemType Directory -Force "$Lib\$a" | Out-Null
       Copy-Item "$tmp\runtimes\win-$a\native\WebView2Loader.dll" "$Lib\$a"
     }
     Remove-Item $zip, $tmp -Recurse -Force
-    Get-ChildItem $Pasta -Filter 'webview2-*' | Where-Object { $_.FullName -ne $Lib } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue   # SDK de versao antiga
   }
 
-  # Listas de bloqueio: baixa na 1a vez e atualiza a cada 3 dias. Se uma nao baixar, fica a copia anterior dela.
-  foreach ($nome in $Listas) {
-    $arquivo = "$Pasta\bloqueio-$nome.txt"
-    if ((Test-Path $arquivo) -and (Get-Item $arquivo).LastWriteTime -gt (Get-Date).AddDays(-3)) { continue }
+  # Listas de bloqueio: baixa na 1a vez e atualiza a cada 3 dias
+  if (-not (Test-Path $ListaArq) -or (Get-Item $ListaArq).LastWriteTime -lt (Get-Date).AddDays(-3)) {
     Status (Frase 'Updating the block list...' 'Atualizando a lista de bloqueio...' 'Actualizando la lista de bloqueo...')
-    try {
-      Baixar ($ListaUrl -f $nome) "$Pasta\lista.tmp"
-      if ([IO.File]::ReadAllLines("$Pasta\lista.tmp").Count -gt 1000) { Move-Item "$Pasta\lista.tmp" $arquivo -Force }
-    } catch {}
+    $dominios = New-Object 'System.Collections.Generic.HashSet[string]'
+    $completa = $true
+    foreach ($url in $Listas) {
+      try {
+        Baixar $url "$Pasta\lista.tmp"
+        $linhas = [IO.File]::ReadAllLines("$Pasta\lista.tmp") -notmatch '^(#|\s*$)'   # tira comentarios e linhas vazias
+        if ($linhas.Count -lt 1000) { throw 'lista vazia' }
+        $dominios.UnionWith([string[]]$linhas)
+      } catch { $completa = $false }
+    }
+    Remove-Item "$Pasta\lista.tmp" -ErrorAction SilentlyContinue
+    # So troca a lista se baixou todas as partes. Se faltou alguma (sem internet...), fica a anterior.
+    if ($completa) { [IO.File]::WriteAllLines($ListaArq, [string[]]@($dominios)) }
   }
-  Remove-Item "$Pasta\lista.tmp" -ErrorAction SilentlyContinue
 } catch {
   $Aviso.Close()
   [void](Mensagem 'Could not set up SafeNav.' 'Não foi possível preparar o SafeNav.' 'No se pudo preparar SafeNav.' -Detalhe $_.Exception.Message)
@@ -345,9 +348,7 @@ try {
 # ============================== bloqueio ==============================
 $Bloqueio   = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 $Permitidos = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-foreach ($nome in $Listas) {   # as linhas de comentario (#...) entram junto, mas nunca batem com um dominio
-  if (Test-Path "$Pasta\bloqueio-$nome.txt") { $Bloqueio.UnionWith([string[]][IO.File]::ReadAllLines("$Pasta\bloqueio-$nome.txt")) }
-}
+if (Test-Path $ListaArq) { $Bloqueio.UnionWith([string[]][IO.File]::ReadAllLines($ListaArq)) }
 foreach ($d in ($Base -split ' ') + $BLOQUEAR) { [void]$Bloqueio.Add($d) }
 foreach ($d in ($BasePermitidos -split ' ') + $PERMITIR) { [void]$Permitidos.Add($d) }
 if ($Bloqueio.Count -lt 1000) {
@@ -371,11 +372,9 @@ $Busca = 'DuckDuckGo'
 $SitesBusca = 'duckduckgo.com', 'google.com', 'bing.com', 'brave.com'   # resultado de busca pode redirecionar
 
 # "player.site.com.br" -> "site.com.br"; "www.site.com" -> "site.com"
-# $Nivel2: finais de duas partes (com.br, co.uk...). A protecao da pagina usa esta mesma lista (funcao siteDe).
-$Nivel2 = 'com|co|net|org|gov|gob|edu|ac|mil|jus|leg|or|ne|go|art|blog|tv|eco|app|dev|ind|inf|nom|adv|eng|med|pro|srv|tur|me|ltd|plc|web'
 function Site-De($h) {
   $p = $h.Split('.')
-  $n = if ($p.Count -ge 3 -and $p[-1].Length -eq 2 -and $p[-2] -match "^($Nivel2)$") { 3 } else { 2 }
+  $n = if ($p.Count -ge 3 -and $p[-1].Length -eq 2 -and $p[-2].Length -le 3) { 3 } else { 2 }
   return ($p | Select-Object -Last $n) -join '.'
 }
 
@@ -474,23 +473,8 @@ $Inicio = $Inicio.Replace('__LANG__', (Frase 'en' 'pt-BR' 'es')).
 # Roda dentro de cada pagina e iframe, antes do codigo do site.
 $Protecao = @'
 (function () {
-  'use strict';   // sem isto, o site conseguiria ler este codigo (e a senha) por funcao.caller
   if (window.__safenav) return;
   window.__safenav = true;
-
-  // Copias das funcoes do navegador, guardadas antes do codigo do site rodar: ele nao consegue trocar por versoes falsas
-  var chamar = Reflect.apply, acharPai = Element.prototype.closest;
-  var caminho = Event.prototype.composedPath, segurar = Event.prototype.preventDefault, parar = Event.prototype.stopImmediatePropagation;
-  var lerHref = Object.getOwnPropertyDescriptor(HTMLAnchorElement.prototype, 'href').get;
-  var lerTipo = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'type').get;
-
-  // "player.site.com.br" -> "site.com.br" (a mesma regra do Site-De do app)
-  function siteDe(h) {
-    var p = h.split('.');
-    return p.slice(p.length >= 3 && p[p.length - 1].length === 2 && /^(__NIVEL2__)$/.test(p[p.length - 2]) ? -3 : -2).join('.');
-  }
-  var meuSite = siteDe(location.hostname);
-  var noYouTube = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
 
   // Notificacao de site: sempre negada
   try {
@@ -509,31 +493,23 @@ $Protecao = @'
   //  - fundo escuro e vazio que cobre a tela por tras do pop-up
   //  - camada fixa com iframe ou link de outro site, e link invisivel ou gigante por cima do video
   // O player de verdade fica: o anuncio fica ao lado dele, nunca em volta. Captcha (Cloudflare etc.) tambem fica.
+  var meuSite = location.hostname.split('.').slice(-2).join('.');
   var confiaveis = /(^|\.)(cloudflare\.com|hcaptcha\.com|recaptcha\.net|google\.com|gstatic\.com)$/;
   var fecharTexto = /^(x|\u00d7|\u2715|\u2716|\u2a2f|fechar|close|pular|skip|skip ad|fechar an\u00fancio)$/i;
   function deFora(url) {
     try {
       var h = new URL(url, location.href).hostname;
-      return !!h && siteDe(h) !== meuSite && !confiaveis.test(h);
+      return !!h && h.slice(-meuSite.length) !== meuSite && !confiaveis.test(h);
     } catch (e) { return false; }
-  }
-  function ehFechar(x) {
-    var t = (x.textContent || '').trim();
-    var nome = (x.getAttribute('class') || '') + ' ' + (x.id || '') + ' ' + (x.getAttribute('aria-label') || '');
-    return (t.length <= 12 && fecharTexto.test(t)) || /(?<!en)close(?!d|st|ness)|fechar|dismiss/i.test(nome);
   }
   function temFechar(el) {
     var itens = el.querySelectorAll('button, a, span, div, i, svg, img');
-    for (var i = 0; i < itens.length && i < 80; i++) { if (ehFechar(itens[i])) return true; }
+    for (var i = 0; i < itens.length && i < 80; i++) {
+      var t = (itens[i].textContent || '').trim();
+      var nome = (itens[i].getAttribute('class') || '') + ' ' + (itens[i].id || '') + ' ' + (itens[i].getAttribute('aria-label') || '');
+      if ((t.length <= 12 && fecharTexto.test(t)) || /close|fechar|dismiss/i.test(nome)) return true;
+    }
     return false;
-  }
-  // Janela do proprio site (escolher servidor, controles do player): varios botoes e nada de imagem, video ou link de fora.
-  // Anuncio e o contrario: tem o que vender e quase so o botao de fechar.
-  function ehDoSite(el, fixo) {
-    if (el.querySelector('img, picture, video, canvas')) return false;
-    var fora = el.querySelectorAll('a[href], iframe');
-    for (var i = 0; i < fora.length; i++) { if (deFora(fora[i].href || fora[i].src)) return false; }
-    return el.querySelectorAll('button, select, [role=button], [role=slider], [role=tab]').length >= (fixo ? 3 : 2);
   }
   function temCaptcha(el) {
     var f = el.tagName === 'IFRAME' ? [el] : el.querySelectorAll('iframe');
@@ -569,7 +545,7 @@ $Protecao = @'
     if (el.tagName === 'A' && deFora(el.href) && (parte > 0.25 || +st.opacity < 0.1)) return true;
     if (parte > 0.01 && nomeAnuncio.test((el.getAttribute('class') || '') + ' ' + el.id)) return true;   // caixa de anuncio do player
     if (z < 10 || parte < 0.03) return false;
-    if (temFechar(el)) return !ehDoSite(el, st.position === 'fixed');
+    if (temFechar(el)) return true;
     if (st.position !== 'fixed') return false;
     if (parte > 0.5 && (el.innerText || '').trim().length < 3) return true;   // fundo vazio cobrindo a tela
     if (parte > 0.25) {
@@ -579,6 +555,7 @@ $Protecao = @'
     }
     return false;
   }
+  var noYouTube = /(^|\.)youtube\.com$/.test(location.hostname);   // la o bloqueio especifico cuida; aqui so atrapalharia
   function tirar(el) {
     var fixo = getComputedStyle(el).position === 'fixed';
     el.remove();
@@ -589,7 +566,7 @@ $Protecao = @'
     try { chrome.webview.postMessage('contar'); } catch (e) {}
   }
   function verificar(el) {
-    if (noYouTube || !el.isConnected) return;   // no YouTube o bloqueio especifico (abaixo) cuida
+    if (noYouTube || !el.isConnected) return;
     if (el.tagName === 'VIDEO') { if (gifDeAnuncio(el)) tirar(el.closest('a')); return; }
     if (ehAnuncio(el)) { tirar(el); return; }
     if (el.querySelectorAll) {   // GIF de anuncio solto no meio da pagina
@@ -600,6 +577,11 @@ $Protecao = @'
   // Video que comeca a tocar: se for GIF de anuncio, sai (pega tambem o que virou loop/mudo depois)
   document.addEventListener('play', function (e) { if (e.target.tagName === 'VIDEO') verificar(e.target); }, true);
   // Botao de fechar achado: sobe pelas caixas acima dele procurando o pop-up
+  function ehFechar(x) {
+    var t = (x.textContent || '').trim();
+    var nome = (x.getAttribute('class') || '') + ' ' + (x.id || '') + ' ' + (x.getAttribute('aria-label') || '');
+    return (t.length <= 12 && fecharTexto.test(t)) || /close|fechar|dismiss/i.test(nome);
+  }
   function subir(x) {
     if (noYouTube) return;
     for (var n = 0; x && n < 8; n++, x = x.parentElement) { if (ehAnuncio(x)) { verificar(x); return; } }
@@ -637,7 +619,7 @@ $Protecao = @'
 
   // YouTube: o anuncio vem do mesmo servidor do video, entao a lista de bloqueio nao pega.
   // Aqui os anuncios sao tirados dos dados do player antes dele ler (como faz o uBlock Origin).
-  if (noYouTube) {
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
     var limpar = function (o) {
       if (o && typeof o === 'object') {
         ['adPlacements', 'playerAds', 'adSlots'].forEach(function (k) { delete o[k]; });
@@ -671,66 +653,36 @@ $Protecao = @'
   ['showSaveFilePicker', 'showOpenFilePicker', 'showDirectoryPicker'].forEach(function (n) {
     try { Object.defineProperty(window, n, { value: undefined }); } catch (e) {}
   });
-  // Clique que abre a escolha de arquivo: num campo de arquivo ou no rotulo (label) dele, dentro ou fora da pagina
-  function abreArquivo(el) {
-    try { if (chamar(lerTipo, el, []) === 'file') return true; } catch (e) {}   // nao e <input>: ve se esta num rotulo
-    try { return chamar(lerTipo, chamar(acharPai, el, ['label']).control, []) === 'file'; } catch (e) { return false; }
-  }
-  [[HTMLElement.prototype, 'click'], [EventTarget.prototype, 'dispatchEvent']].forEach(function (par) {
-    var original = par[0][par[1]];
-    var novo = function (ev) { if ((ev && ev.type !== 'click') || !abreArquivo(this)) return chamar(original, this, arguments); };
-    par[0][par[1]] = novo;   // a original so existe aqui dentro: o site nao tem como chamar
-  });
-  function barrarArquivo(e) { if (abreArquivo(chamar(caminho, e, [])[0])) chamar(segurar, e, []); }
-  var criarSombra = Element.prototype.attachShadow;   // dentro de componente fechado o clique so e visto la dentro
-  Element.prototype.attachShadow = function () {
-    var raiz = chamar(criarSombra, this, arguments);
-    raiz.addEventListener('click', barrarArquivo, true);
-    return raiz;
-  };
+  document.addEventListener('click', function (e) {
+    if (e.target && e.target.closest && e.target.closest('input[type=file]')) e.preventDefault();
+  }, true);
   try { HTMLInputElement.prototype.showPicker = function () {}; } catch (e) {}
-  ['dragover', 'drop', 'paste'].forEach(function (n) {
-    window.addEventListener(n, function (e) {
-      var d = e.dataTransfer || e.clipboardData;
-      if (d && d.types.indexOf('Files') >= 0) { chamar(segurar, e, []); chamar(parar, e, []); }
-    }, true);
+  ['dragover', 'drop'].forEach(function (n) {
+    window.addEventListener(n, function (e) { if (e.dataTransfer && e.dataTransfer.types.indexOf('Files') >= 0) e.preventDefault(); }, true);
   });
 
   // Links. So vai para outro site o link de verdade que voce clicou: quem navega e o app, com a senha desta sessao
   // (site nenhum consegue imitar). Assim, o site nao consegue mandar a aba para um anuncio durante o seu clique.
-  // Vale o endereco que o link tinha quando voce apertou o botao: trocar durante o clique nao adianta.
   // Link do proprio site que abriria outra janela (target=_blank) abre aqui mesmo.
-  var app = null, apertado = null, apertadoHref = '';
+  var app = null;
   try { app = chrome.webview.postMessage.bind(chrome.webview); } catch (e) {}   // guardado antes do site mexer
-  function linkDe(e) { try { return chamar(acharPai, chamar(caminho, e, [])[0], ['a[href]']); } catch (x) { return null; } }
-  function hrefDe(a) { try { return chamar(lerHref, a, []); } catch (x) { return ''; } }
-  function outroSite(url) { return /^https?:/i.test(url) && siteDe(new URL(url).hostname) !== meuSite; }
-  function apertar(e) {
-    if (!e.isTrusted) return;
-    apertado = linkDe(e); apertadoHref = apertado ? hrefDe(apertado) : '';
+  function outroSite(url) {
+    var h = new URL(url, location.href).hostname;
+    return h.split('.').slice(-2).join('.') !== location.hostname.split('.').slice(-2).join('.');
   }
-  function clicar(e) {
+  document.addEventListener('click', function (e) {
     if (!e.isTrusted || e.button !== 0) return;
-    var a = linkDe(e), agora = a ? hrefDe(a) : '';
-    if (!agora) return;
-    var antes = e.detail === 0 ? agora : (a === apertado ? apertadoHref : '');   // detail 0 = Enter no teclado
+    var a = e.target && e.target.closest && e.target.closest('a[href]');
+    if (!a || !/^https?:/i.test(a.href)) return;
     var r = a.getBoundingClientRect();
-    if (r.width * r.height > innerWidth * innerHeight * 0.4 || getComputedStyle(a).opacity === '0') return;   // o app barra se for para fora
-    if (app && window.top === window && (outroSite(antes) || outroSite(agora))) {
-      chamar(segurar, e, []); chamar(parar, e, []);
-      if (antes) app('link:__SENHA__:' + antes);
+    if (r.width * r.height > innerWidth * innerHeight * 0.4 || getComputedStyle(a).opacity === '0') return;
+    if (app && window.top === window && outroSite(a.href)) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      app('link:__SENHA__:' + a.href);
       return;
     }
     if (a.target && !/^_(self|parent|top)$/i.test(a.target)) a.target = window.top === window ? '_self' : '_top';
-  }
-  // Ligar de novo a mesma funcao nao duplica. Precisa porque document.write() do site desliga tudo.
-  function vigiar() {
-    window.addEventListener('pointerdown', apertar, true);
-    window.addEventListener('click', barrarArquivo, true);
-    window.addEventListener('click', clicar, true);
-  }
-  vigiar();
-  new MutationObserver(vigiar).observe(document, { childList: true });
+  }, true);
 
   // Botao "Isolar video": coloca so o <video> em tela cheia. O que o site poe por cima fica para tras.
   var botao = null, alvo = null, timer = 0;
@@ -796,16 +748,12 @@ $Logo.add_Paint({
   [Windows.Forms.TextRenderer]::DrawText($e.Graphics, '.', $FonteLogo, (New-Object Drawing.Point(($x + $w - (px 8)), $y)), $Verm)
 })
 
-function Botao-Barra($texto, $largura) {
-  $b = New-Object Windows.Forms.Label
-  $b.Dock = 'Left'; $b.Width = px $largura; $b.TextAlign = 'MiddleCenter'; $b.Cursor = 'Hand'
-  $b.Font = New-Object Drawing.Font('Segoe UI Semibold', 10); $b.ForeColor = $Claro; $b.Text = $texto
-  $b.add_MouseEnter({ $this.ForeColor = $Verm })
-  $b.add_MouseLeave({ $this.ForeColor = $Claro })
-  $b
-}
-$BtnVoltar = Botao-Barra (Frase 'Back' 'Voltar' 'Volver') 64
-$BtnInicio = Botao-Barra (Frase 'Home' 'Início' 'Inicio') 64
+$BtnInicio = New-Object Windows.Forms.Label
+$BtnInicio.Dock = 'Left'; $BtnInicio.Width = px 70; $BtnInicio.TextAlign = 'MiddleCenter'; $BtnInicio.Cursor = 'Hand'
+$BtnInicio.Font = New-Object Drawing.Font('Segoe UI Semibold', 10)
+$BtnInicio.ForeColor = $Claro; $BtnInicio.Text = Frase 'Home' 'Início' 'Inicio'
+$BtnInicio.add_MouseEnter({ $BtnInicio.ForeColor = $Verm })
+$BtnInicio.add_MouseLeave({ $BtnInicio.ForeColor = $Claro })
 
 # Campo de pesquisa/endereco, com linha vermelha quando esta em foco
 $Caixa = New-Object Windows.Forms.Panel
@@ -907,7 +855,7 @@ $Espaco3 = New-Object Windows.Forms.Panel   # respiro entre o escudo e o botao V
 $Espaco3.Dock = 'Right'; $Espaco3.Width = px 8
 
 # Ordem do Dock: o ultimo adicionado fica mais na borda
-$Barra.Controls.AddRange(@($Caixa, $Espaco2, $Escudo, $Espaco3, $BtnVpn, $Espaco, $BtnInicio, $BtnVoltar, $Logo))
+$Barra.Controls.AddRange(@($Caixa, $Espaco2, $Escudo, $Espaco3, $BtnVpn, $Espaco, $BtnInicio, $Logo))
 
 $Web = New-Object Microsoft.Web.WebView2.WinForms.WebView2
 $Web.Dock = 'Fill'
@@ -915,82 +863,20 @@ $Web.DefaultBackgroundColor = $Fundo
 $Form.Controls.AddRange(@($Web, $Barra))
 
 # ============================== navegacao ==============================
-$Pronto   = $false   # so navega depois que todas as protecoes estao ligadas
-$Pendente = ''       # o que foi digitado antes disso
-$Proximo  = ''       # endereco esperando a limpeza terminar
-$Limpeza  = $null    # tarefa da limpeza
-$Desde    = Get-Date # quando ela comecou
-$JaLimpo  = $false   # a proxima navegacao ja foi precedida de limpeza
-
-function Ir-Inicio {
-  if (-not $Pronto) { return }
-  $Relogio.Stop()
-  $Web.CoreWebView2.NavigateToString($Inicio.Replace('__BUSCA__', $Busca)); $Txt.Text = ''
-}
-
-# Abre um endereco. Se for outro site, antes apaga cookies, cache e armazenamento e ESPERA terminar:
-# limpar com o site ja carregando apagaria os cookies que ele acabou de criar.
-function Abrir($url) {
-  $script:Proximo = $url
-  $core = $Web.CoreWebView2
-  $script:Limpeza = if ((Site-De (Host-De $url)) -ne (Site-De (Host-De $core.Source))) { $core.Profile.ClearBrowsingDataAsync() } else { $null }
-  $script:Desde = Get-Date
-  $Relogio.Start()
-}
-$Relogio = New-Object Windows.Forms.Timer
-$Relogio.Interval = 15
-$Relogio.add_Tick({
-  if ($Limpeza -and -not $Limpeza.IsCompleted -and ((Get-Date) - $Desde).TotalSeconds -lt 3) { return }
-  $Relogio.Stop()
-  $script:JaLimpo = [bool]$Limpeza
-  try { $Web.CoreWebView2.Navigate($Proximo) } catch { $script:JaLimpo = $false }   # endereco que o motor recusa: fica onde esta
-})
-
-# Texto digitado -> endereco. O que nao for endereco vira pesquisa.
-function Endereco-De($t) {
-  $u = $null
-  if ($t -match '^https?://') { $url = $t }
-  elseif ($t -match '^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#]\S*)?$') { $url = "http://$t" }
-  elseif ($t -match '^[a-z0-9.-]+\.[a-z]{2,}(:\d+)?([/?#]\S*)?$') { $url = "https://$t" }
-  if ($url -and [Uri]::TryCreate($url, 'Absolute', [ref]$u) -and $u.Host) { return $u.AbsoluteUri }
-  return $Buscas[$Busca] + [Uri]::EscapeDataString($t)
-}
+function Ir-Inicio { $Web.CoreWebView2.NavigateToString($Inicio.Replace('__BUSCA__', $Busca)); $Txt.Text = '' }
 
 function Ir-Para($t) {
   $t = $t.Trim()
-  if (-not $Pronto) { $script:Pendente = $t; return }
   if (-not $t) { Ir-Inicio; return }
-  $url = Endereco-De $t
+  if ($t -match '^https?://') { $url = $t }
+  elseif ($t -notmatch '\s' -and $t -match '^[a-z0-9.-]+\.[a-z]{2,}(/.*)?$') { $url = "https://$t" }
+  else { $url = $Buscas[$Busca] + [Uri]::EscapeDataString($t) }
   [void]$Digitados.Add((Site-De (Host-De $url)))
-  Abrir $url
+  $Web.CoreWebView2.Navigate($url)
   [void]$Web.Focus()
 }
 
-function Recarregar { if ($Web.CoreWebView2.Source -match '^https?:') { $Web.CoreWebView2.Reload() } else { Ir-Inicio } }
-function Voltar { if ($Pronto -and $Web.CoreWebView2.CanGoBack) { $Relogio.Stop(); $Web.CoreWebView2.GoBack() } }
-
-# Atalhos do teclado: Alt+Seta (voltar/avancar), F5 ou Ctrl+R, zoom (Ctrl e + - 0) e Ctrl+L (endereco).
-# Os do motor ficam desligados porque incluem salvar e imprimir.
-$Atalhos = {
-  param($s, $e)
-  $tecla = "$(if ($e.Control) { 'Ctrl+' })$(if ($e.Alt) { 'Alt+' })$($e.KeyCode)"   # Shift nao conta: em varios teclados o + precisa dele
-  $acao = switch ($tecla) {
-    'Alt+Left'  { { Voltar } }
-    'Alt+Right' { { if ($Web.CoreWebView2.CanGoForward) { $Web.CoreWebView2.GoForward() } } }
-    'Ctrl+L'    { { [void]$Txt.Focus(); $Txt.SelectAll() } }
-    { $_ -in 'F5', 'Ctrl+R' }                   { { Recarregar } }
-    { $_ -in 'Ctrl+Oemplus', 'Ctrl+Add' }       { { $Web.ZoomFactor = [Math]::Min(3.0, $Web.ZoomFactor + 0.1) } }
-    { $_ -in 'Ctrl+OemMinus', 'Ctrl+Subtract' } { { $Web.ZoomFactor = [Math]::Max(0.3, $Web.ZoomFactor - 0.1) } }
-    { $_ -in 'Ctrl+D0', 'Ctrl+NumPad0' }        { { $Web.ZoomFactor = 1 } }
-  }
-  if (-not $acao -or -not $Pronto) { return }
-  $e.Handled = $true; $e.SuppressKeyPress = $true
-  [void]$Form.BeginInvoke([Action]$acao)   # depois do evento: o motor fica parado enquanto ele roda
-}
-$Web.add_KeyDown($Atalhos)
-$Txt.add_KeyDown($Atalhos)
 $Txt.add_KeyDown({ param($s, $e) if ($e.KeyCode -eq 'Enter') { $e.SuppressKeyPress = $true; Ir-Para $Txt.Text } })
-$BtnVoltar.add_Click({ Voltar })
 $BtnInicio.add_Click({ Ir-Inicio })
 $Logo.add_Click({ Ir-Inicio })
 
@@ -1002,22 +888,13 @@ function Esperar($tarefa) {
 }
 
 # Liga/desliga a conferencia da lista. So os tipos de pedido que podem ser anuncio.
-# "All" inclui iframe de outro site, onde fica a maioria dos players. O SDK antigo (Windows 7/8) ou um motor
-# anterior ao 122 nao tem essa opcao: ai so a pagina e os iframes do proprio site sao conferidos.
 $TiposConferidos = 'Document', 'Script', 'Image', 'Media', 'XmlHttpRequest', 'Fetch', 'Ping', 'Other'
 $ListaAtiva = $false
-$ListaIframes = $SdkNet -eq 'net462'
 function Lista-Ligada($ligar) {
   if ($ligar -eq $script:ListaAtiva) { return }
-  $core = $Web.CoreWebView2
   foreach ($tipo in $TiposConferidos) {
-    if ($ListaIframes) {
-      try {
-        if ($ligar) { $core.AddWebResourceRequestedFilter('*', $tipo, 'All') } else { $core.RemoveWebResourceRequestedFilter('*', $tipo, 'All') }
-        continue
-      } catch { $script:ListaIframes = $false }   # motor antigo: segue pelo jeito antigo
-    }
-    if ($ligar) { $core.AddWebResourceRequestedFilter('*', $tipo) } else { $core.RemoveWebResourceRequestedFilter('*', $tipo) }
+    if ($ligar) { $Web.CoreWebView2.AddWebResourceRequestedFilter('*', $tipo) }
+    else { $Web.CoreWebView2.RemoveWebResourceRequestedFilter('*', $tipo) }
   }
   $script:ListaAtiva = $ligar
 }
@@ -1026,13 +903,9 @@ function Iniciar {
   # Motor: modo privado (cookies, cache e historico so na memoria), menos trafego de fundo, WebRTC sem vazar IP
   $argumentos = '--disable-background-networking --disable-sync --no-pings --force-webrtc-ip-handling-policy=disable_non_proxied_udp'
   if ($PROXY) { $argumentos += " --proxy-server=$PROXY" }
-  # Construtor com os valores padrao (tudo nulo; o 4o e a entrada automatica com a conta do Windows: desligada).
-  # Chamado direto porque ele muda de um SDK para o outro e o New-Object pode escolher errado.
-  $ctor = [Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions].GetConstructors() | Sort-Object { $_.GetParameters().Count } | Select-Object -First 1
-  $padroes = New-Object object[] $ctor.GetParameters().Count; $padroes[3] = $false
-  $opcoes = $ctor.Invoke($padroes)
-  $opcoes.AdditionalBrowserArguments = $argumentos
-  $nulo = [NullString]::Value   # nulo de verdade (o PowerShell trocaria $null por '')
+  # O construtor so tem parametros opcionais; [NullString] passa nulo de verdade (o PowerShell trocaria $null por '')
+  $nulo = [NullString]::Value
+  $opcoes = New-Object Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions -ArgumentList $argumentos, $nulo, $nulo, $false
   $script:Ambiente = Esperar ([Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync($nulo, $Sessao, $opcoes))
   $controle = $Ambiente.CreateCoreWebView2ControllerOptions()
   $controle.IsInPrivateModeEnabled = $true
@@ -1047,7 +920,7 @@ function Iniciar {
   $core.Settings.AreBrowserAcceleratorKeysEnabled = $false   # sem Ctrl+S (salvar pagina) e Ctrl+P (imprimir/PDF)
   $Web.AllowExternalDrop = $false                            # arrastar arquivo do PC para a pagina nao envia nada
   $core.Profile.PreferredColorScheme = 'Dark'
-  $null = Esperar ($core.AddScriptToExecuteOnDocumentCreatedAsync($Protecao.Replace('__SENHA__', $Senha).Replace('__NIVEL2__', $Nivel2).Replace('__ISOLAR__', (Frase 'Isolate video' 'Isolar vídeo' 'Aislar video'))))
+  $null = Esperar ($core.AddScriptToExecuteOnDocumentCreatedAsync($Protecao.Replace('__SENHA__', $Senha).Replace('__ISOLAR__', (Frase 'Isolate video' 'Isolar vídeo' 'Aislar video'))))
 
   # 1. Anuncio e rastreador: cortados antes de carregar.
   #    So os tipos que podem ser anuncio passam pela lista; pedacos de video, fontes e CSS vao direto (mais leve).
@@ -1067,7 +940,7 @@ function Iniciar {
     $atual = Host-De $s.Source
     $novo = Host-De $e.Uri
     if ($e.IsUserInitiated -and $atual -and $novo -and (Site-De $novo) -eq (Site-De $atual) -and -not (Bloqueado $novo)) {
-      Abrir $e.Uri
+      $s.Navigate($e.Uri)
     } else { Contar }
   })
 
@@ -1077,7 +950,6 @@ function Iniciar {
   #    saida de buscador ou site ja visitado (voltar).
   $core.add_NavigationStarting({
     param($s, $e)
-    $limpo = $JaLimpo; $script:JaLimpo = $false
     $novo = Host-De $e.Uri
     $atual = Host-De $s.Source
     $sozinho = -not $e.IsRedirected -and $atual -and $novo -and
@@ -1086,9 +958,8 @@ function Iniciar {
                -not $Visitados.Contains((Site-De $novo))
     if ($e.Uri -notmatch '^(https?|about|data):' -or (Bloqueado $novo) -or $sozinho) { $e.Cancel = $true; Contar; return }
     Lista-Ligada ($novo -notmatch '(^|\.)youtube\.com$')
-    # Trocou de site sem passar pelo Abrir (voltar, tela inicial): apaga cookies, cache e armazenamento.
-    # Redirecionamento do servidor nao limpa: apagaria os cookies que ele criou no caminho.
-    if (-not $limpo -and -not $e.IsRedirected -and (Site-De $novo) -ne (Site-De $atual)) { [void]$s.Profile.ClearBrowsingDataAsync() }
+    # Trocou de site: apaga cookies, cache e armazenamento. Todo site abre como se fosse a primeira vez.
+    if ((Site-De $novo) -ne (Site-De $atual)) { [void]$s.Profile.ClearBrowsingDataAsync() }
     $script:Bloqueados = 0; $Escudo.Invalidate()   # pagina nova, contagem nova
   })
 
@@ -1129,7 +1000,7 @@ function Iniciar {
     if ($m -eq 'contar') { Contar; return }            # a protecao da pagina removeu um anuncio
     if ($m.StartsWith("link:$($Senha):")) {             # link de verdade clicado (com a senha da sessao)
       $url = $m.Substring($Senha.Length + 6)
-      if ($url -match '^https?://') { [void]$Clicados.Add((Site-De (Host-De $url))); Abrir $url }
+      if ($url -match '^https?://') { [void]$Clicados.Add((Site-De (Host-De $url))); $s.Navigate($url) }
       return
     }
     if ($e.Source -match '^https?:') { return }
@@ -1148,21 +1019,7 @@ function Iniciar {
     $Form.Text = if ($s.Source -match '^https?://' -and $s.DocumentTitle) { "$($s.DocumentTitle) - SafeNav" } else { 'SafeNav' }
   })
 
-  # O motor caiu: se foi so a pagina, volta para a tela inicial; se foi ele inteiro, avisa e fecha
-  $core.add_ProcessFailed({
-    param($s, $e)
-    if ($e.ProcessFailedKind -eq 'RenderProcessExited') { [void]$Form.BeginInvoke([Action]{ Ir-Inicio }) }
-    elseif ($e.ProcessFailedKind -eq 'BrowserProcessExited') {
-      $script:Pronto = $false; $Relogio.Stop()
-      [void]$Form.BeginInvoke([Action]{
-        [void](Mensagem 'The browser engine stopped. Open SafeNav again.' 'O motor do navegador parou. Abra o SafeNav de novo.' 'El motor del navegador se detuvo. Abre SafeNav de nuevo.')
-        $Form.Close()
-      })
-    }
-  })
-
-  $script:Pronto = $true
-  if ($Pendente) { Ir-Para $Pendente } else { Ir-Inicio }
+  Ir-Inicio
 }
 
 $Form.add_Shown({
@@ -1172,12 +1029,9 @@ $Form.add_Shown({
     $Form.Close()
   }
 })
-$Form.add_FormClosing({ $script:Pronto = $false; $Relogio.Stop(); $Web.Dispose() })
+$Form.add_FormClosing({ $Web.Dispose() })
 
 [Windows.Forms.Application]::Run($Form)
-
-# Solta a trava antes da limpeza: da para abrir o SafeNav de novo na hora
-$Mutex.ReleaseMutex(); $Mutex.Close()
 
 # Fechou: apaga tudo da sessao (o motor leva uns segundos para soltar os arquivos)
 for ($i = 0; $i -lt 40 -and (Test-Path $Sessao); $i++) {
@@ -1186,3 +1040,4 @@ for ($i = 0; $i -lt 40 -and (Test-Path $Sessao); $i++) {
 }
 # O Windows guarda os nomes dos sites visitados no cache de DNS (ipconfig /displaydns mostra). Limpa.
 & "$env:SystemRoot\System32\ipconfig.exe" /flushdns | Out-Null
+$Mutex.ReleaseMutex()
