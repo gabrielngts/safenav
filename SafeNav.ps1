@@ -17,15 +17,47 @@ $BLOQUEAR = @()   # dominios a mais para bloquear. Ex.: @('anuncio.com')
 $PERMITIR = @()   # dominios que nunca bloqueia.   Ex.: @('meuplayer.com')
 # ==========================================================================
 
-Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+
+# Caixa de mensagem do SafeNav: a mesma frase em ingles, portugues e espanhol, com botoes Yes/No (ou OK).
+# Devolve $true para Yes/OK. -Detalhe acrescenta o erro tecnico no fim.
+function Caixa($en, $pt, $es, $Detalhe, [switch]$Pergunta) {
+  $f = New-Object Windows.Forms.Form
+  $f.Text = 'SafeNav'; $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'
+  $f.MaximizeBox = $false; $f.MinimizeBox = $false; $f.TopMost = $true
+  $f.AutoSize = $true; $f.AutoSizeMode = 'GrowAndShrink'
+  $f.BackColor = [Drawing.Color]::FromArgb(9, 13, 18); $f.ForeColor = [Drawing.Color]::FromArgb(244, 242, 238)
+  $f.Font = New-Object Drawing.Font('Segoe UI', 10)
+  $tudo = New-Object Windows.Forms.FlowLayoutPanel
+  $tudo.FlowDirection = 'TopDown'; $tudo.AutoSize = $true; $tudo.Padding = New-Object Windows.Forms.Padding(18)
+  $texto = New-Object Windows.Forms.Label
+  $texto.AutoSize = $true; $texto.MaximumSize = New-Object Drawing.Size(440, 0)
+  $texto.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 16)
+  $texto.Text = "$en`n`n$pt`n`n$es"
+  if ($Detalhe) { $texto.Text += "`n`n$Detalhe" }
+  $botoes = New-Object Windows.Forms.FlowLayoutPanel
+  $botoes.AutoSize = $true
+  $nomes = if ($Pergunta) { 'Yes', 'No' } else { , 'OK' }
+  foreach ($n in $nomes) {
+    $b = New-Object Windows.Forms.Button
+    $b.Text = $n; $b.DialogResult = $n; $b.Size = New-Object Drawing.Size(88, 32)
+    $b.FlatStyle = 'Flat'; $b.FlatAppearance.BorderSize = 0; $b.ForeColor = [Drawing.Color]::White
+    $b.BackColor = if ($n -eq 'No') { [Drawing.Color]::FromArgb(30, 39, 49) } else { [Drawing.Color]::FromArgb(229, 53, 43) }
+    $botoes.Controls.Add($b)
+  }
+  $tudo.Controls.Add($texto); $tudo.Controls.Add($botoes); $f.Controls.Add($tudo)
+  $f.AcceptButton = $botoes.Controls[0]
+  if ($Pergunta) { $f.CancelButton = $botoes.Controls[1] }
+  $r = $f.ShowDialog(); $f.Dispose()
+  return ($r -eq 'Yes' -or $r -eq 'OK')
+}
 
 # Windows 7 vem com PowerShell 2 e .NET 3.5, que nao carregam o WebView2. Ai so da para avisar.
 $net = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue).Release
 if ($PSVersionTable.PSVersion.Major -lt 3 -or $net -lt 378389) {
-  $r = [Windows.Forms.MessageBox]::Show("Este Windows precisa de duas atualizacoes gratuitas da Microsoft:`n`n" +
-    "1. .NET Framework 4.8`n2. PowerShell 5.1 (Windows Management Framework 5.1)`n`nAbrir as paginas oficiais de download?",
-    'SafeNav', 'YesNo', 'Information')
-  if ($r -eq 'Yes') {
+  if (Caixa 'This Windows needs two free Microsoft updates: .NET Framework 4.8 and PowerShell 5.1. Open the download pages?' `
+            'Este Windows precisa de duas atualizacoes gratis da Microsoft: .NET Framework 4.8 e PowerShell 5.1. Abrir as paginas de download?' `
+            'Este Windows necesita dos actualizaciones gratis de Microsoft: .NET Framework 4.8 y PowerShell 5.1. Abrir las paginas de descarga?' -Pergunta) {
     Start-Process 'https://dotnet.microsoft.com/download/dotnet-framework/net48'
     Start-Process 'https://www.microsoft.com/download/details.aspx?id=54616'
   }
@@ -59,7 +91,8 @@ $Base = 'popads.net popcash.net propellerads.com propu.sh monetag.com onclickads
         'onesignal.com pushnami.com izooto.com dtscout.com doubleclick.net googlesyndication.com ' +
         'googleadservices.com googletagservices.com amazon-adsystem.com adnxs.com criteo.com pubmatic.com ' +
         'rubiconproject.com openx.net taboola.com outbrain.com mgid.com revcontent.com google-analytics.com ' +
-        'googletagmanager.com scorecardresearch.com hotjar.com clarity.ms histats.com improving.duckduckgo.com'
+        'googletagmanager.com scorecardresearch.com hotjar.com clarity.ms histats.com improving.duckduckgo.com ' +
+        'imasdk.googleapis.com'   # anuncio em video dos players (Google IMA)
 $BasePermitidos = 'duckduckgo.com duck.com challenges.cloudflare.com hcaptcha.com recaptcha.net gstatic.com ' +
                   'jwpcdn.com jwplayer.com cdn.jsdelivr.net cdnjs.cloudflare.com vjs.zencdn.net cdn.plyr.io ' +
                   'bunkrr.su'   # dominio antigo do Bunkr que a lista pro.plus marca
@@ -100,17 +133,15 @@ $Linha = [Drawing.ColorTranslator]::FromHtml('#1E2731')
 $Claro = [Drawing.ColorTranslator]::FromHtml('#F4F2EE')
 $Verm  = [Drawing.ColorTranslator]::FromHtml('#E5352B')
 
-function Erro($msg) { [void][Windows.Forms.MessageBox]::Show($msg, 'SafeNav', 'OK', 'Error') }
-
 # So uma janela do SafeNav por vez
 $primeira = $false
 $Mutex = New-Object Threading.Mutex($true, 'Local\SafeNav', [ref]$primeira)
-if (-not $primeira) { Erro 'O SafeNav ja esta aberto.'; exit }
+if (-not $primeira) { [void](Caixa 'SafeNav is already open.' 'O SafeNav ja esta aberto.' 'SafeNav ya esta abierto.'); exit }
 
 # ============================== preparar (1a vez) ==============================
 $Aviso = New-Object Windows.Forms.Form
 $Aviso.FormBorderStyle = 'None'; $Aviso.StartPosition = 'CenterScreen'; $Aviso.BackColor = $Fundo
-$Aviso.Size = New-Object Drawing.Size((px 380), (px 100)); $Aviso.Text = 'SafeNav'
+$Aviso.Size = New-Object Drawing.Size((px 420), (px 110)); $Aviso.Text = 'SafeNav'
 $AvisoTxt = New-Object Windows.Forms.Label
 $AvisoTxt.Dock = 'Fill'; $AvisoTxt.TextAlign = 'MiddleCenter'; $AvisoTxt.ForeColor = $Claro
 $AvisoTxt.Font = New-Object Drawing.Font('Segoe UI', 11)
@@ -135,11 +166,11 @@ try {
 
   # DLLs do WebView2 (pacote oficial da Microsoft no nuget.org)
   if (-not (Test-Path "$Lib\Microsoft.Web.WebView2.WinForms.dll")) {
-    Status 'Baixando o WebView2 (Microsoft)...'
+    Status "Downloading WebView2 (Microsoft)...`nBaixando o WebView2 (Microsoft)...`nDescargando WebView2 (Microsoft)..."
     $zip = "$Pasta\webview2.zip"
     Baixar "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$SdkVersao/microsoft.web.webview2.$SdkVersao.nupkg" $zip
     $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($zip))) -replace '-', ''
-    if ($hash -ne $SdkHash) { Remove-Item $zip; throw 'O arquivo baixado nao confere (hash). Nada foi usado.' }
+    if ($hash -ne $SdkHash) { Remove-Item $zip; throw 'The downloaded file failed the hash check. Nothing was used.' }
     $tmp = "$Pasta\webview2-tmp"
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue   # sobra de uma tentativa que falhou
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)
@@ -154,7 +185,7 @@ try {
 
   # Listas de bloqueio: baixa na 1a vez e atualiza a cada 3 dias
   if (-not (Test-Path $ListaArq) -or (Get-Item $ListaArq).LastWriteTime -lt (Get-Date).AddDays(-3)) {
-    Status 'Atualizando a lista de bloqueio...'
+    Status "Updating the block list...`nAtualizando a lista de bloqueio...`nActualizando la lista de bloqueo..."
     $dominios = New-Object 'System.Collections.Generic.HashSet[string]'
     $completa = $true
     foreach ($url in $Listas) {
@@ -171,7 +202,7 @@ try {
   }
 } catch {
   $Aviso.Close()
-  Erro ("Nao consegui preparar o SafeNav:`n`n" + $_.Exception.Message)
+  [void](Caixa 'Could not set up SafeNav.' 'Nao consegui preparar o SafeNav.' 'No se pudo preparar SafeNav.' -Detalhe $_.Exception.Message)
   exit 1
 }
 $Aviso.Close()
@@ -184,18 +215,19 @@ Add-Type -Path "$Lib\Microsoft.Web.WebView2.WinForms.dll"
 # O motor (WebView2 Runtime) ja vem no Windows 10/11. No 7/8 ou se faltar: pergunta e instala o oficial, com a janela visivel.
 function Tem-Motor { try { [void][Microsoft.Web.WebView2.Core.CoreWebView2Environment]::GetAvailableBrowserVersionString(); $true } catch { $false } }
 if (-not (Tem-Motor)) {
-  $r = [Windows.Forms.MessageBox]::Show("Falta o motor do navegador (Microsoft Edge WebView2 Runtime, gratis).`n`nBaixar e instalar agora do site da Microsoft?", 'SafeNav', 'YesNo', 'Question')
-  if ($r -ne 'Yes') { exit }
+  if (-not (Caixa 'The browser engine (Microsoft WebView2, free) is missing. Install it now?' `
+                 'Falta o motor do navegador (Microsoft WebView2, gratis). Instalar agora?' `
+                 'Falta el motor del navegador (Microsoft WebView2, gratis). Instalar ahora?' -Pergunta)) { exit }
   try {
     $exe = "$Pasta\MicrosoftEdgeWebview2Setup.exe"
     Baixar 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' $exe
     $assinatura = Get-AuthenticodeSignature $exe
-    if ($assinatura.Status -ne 'Valid' -or $assinatura.SignerCertificate.Subject -notmatch 'Microsoft') { throw 'o instalador baixado nao tem assinatura da Microsoft.' }
+    if ($assinatura.Status -ne 'Valid' -or $assinatura.SignerCertificate.Subject -notmatch 'Microsoft') { throw 'The installer is not signed by Microsoft.' }
     Start-Process $exe -ArgumentList '/install' -Wait
     Remove-Item $exe -ErrorAction SilentlyContinue
-  } catch { Erro ("Nao consegui instalar o motor: " + $_.Exception.Message) }
+  } catch { [void](Caixa 'Could not install the engine.' 'Nao consegui instalar o motor.' 'No se pudo instalar el motor.' -Detalhe $_.Exception.Message) }
   if (-not (Tem-Motor)) {
-    Erro 'O motor nao foi instalado. Vou abrir a pagina oficial da Microsoft.'
+    [void](Caixa 'The engine was not installed. Opening the Microsoft page.' 'O motor nao foi instalado. Vou abrir a pagina da Microsoft.' 'El motor no se instalo. Se abrira la pagina de Microsoft.')
     Start-Process 'https://developer.microsoft.com/microsoft-edge/webview2/'
     exit
   }
@@ -269,7 +301,9 @@ if (Test-Path $ListaArq) { $Bloqueio.UnionWith([string[]][IO.File]::ReadAllLines
 foreach ($d in ($Base -split ' ') + $BLOQUEAR) { [void]$Bloqueio.Add($d) }
 foreach ($d in ($BasePermitidos -split ' ') + $PERMITIR) { [void]$Permitidos.Add($d) }
 if ($Bloqueio.Count -lt 1000) {
-  Erro "A lista de bloqueio nao baixou (sem internet?). O SafeNav abre so com o bloqueio basico e tenta baixar de novo na proxima vez."
+  [void](Caixa 'The block list did not download. SafeNav will use basic blocking and try again next time.' `
+               'A lista de bloqueio nao baixou. O SafeNav usa o bloqueio basico e tenta de novo na proxima vez.' `
+               'La lista de bloqueo no se descargo. SafeNav usara el bloqueo basico y lo intentara de nuevo la proxima vez.')
 }
 $Digitados = New-Object 'System.Collections.Generic.HashSet[string]'   # site que voce digita (e subdominios) nunca e bloqueado
 $Visitados = New-Object 'System.Collections.Generic.HashSet[string]'   # sites abertos nesta sessao (para o "voltar")
@@ -412,9 +446,17 @@ $Protecao = @'
     for (var i = 0; i < f.length; i++) { try { if (confiaveis.test(new URL(f[i].src, location.href).hostname)) return true; } catch (e) {} }
     return false;
   }
+  // Video de anuncio ("GIF" animado): toca sozinho, mudo e em loop. O player de verdade nao e assim.
+  function videoAnuncio(v) { return v.loop && v.muted; }
+  function temPlayer(el) {
+    var vs = el.tagName === 'VIDEO' ? [el] : el.querySelectorAll('video');
+    for (var i = 0; i < vs.length; i++) { if (!videoAnuncio(vs[i])) return true; }
+    return false;
+  }
+  var nomeAnuncio = /(^|[\s_-])(ad|ads|advert|advertisement|banner|preroll|vast|sponsor|sponsored|publicidade|anuncio)([\s_-]|$)/i;
   function ehAnuncio(el) {
     if (el.nodeType !== 1 || el === document.body || el === document.documentElement || !el.querySelector) return false;
-    if (el.tagName === 'VIDEO' || el.querySelector('video') || temCaptcha(el)) return false;
+    if (temPlayer(el) || temCaptcha(el)) return false;
     var st = getComputedStyle(el);
     if (st.position !== 'fixed' && st.position !== 'absolute') return false;
     if (st.display === 'none' || st.visibility === 'hidden') return false;
@@ -422,6 +464,8 @@ $Protecao = @'
     var parte = (r.width * r.height) / (innerWidth * innerHeight);
     var z = parseInt(st.zIndex, 10) || 0;
     if (el.tagName === 'A' && deFora(el.href) && (parte > 0.25 || +st.opacity < 0.1)) return true;
+    if (parte > 0.01 && nomeAnuncio.test((el.getAttribute('class') || '') + ' ' + el.id)) return true;   // caixa de anuncio do player
+    if (el.querySelector('video') && parte > 0.01) return true;   // so tem video de anuncio dentro
     if (z < 10 || parte < 0.03) return false;
     if (temFechar(el)) return true;
     if (st.position !== 'fixed') return false;
@@ -434,15 +478,26 @@ $Protecao = @'
     return false;
   }
   var noYouTube = /(^|\.)youtube\.com$/.test(location.hostname);   // la o bloqueio especifico cuida; aqui so atrapalharia
-  function verificar(el) {
-    if (noYouTube || !el.isConnected || !ehAnuncio(el)) return;
+  function tirar(el) {
+    var fixo = getComputedStyle(el).position === 'fixed';
     el.remove();
-    // pop-up costuma travar a rolagem da pagina: destrava
-    [document.documentElement, document.body].forEach(function (x) {
+    // pop-up fixo costuma travar a rolagem da pagina: destrava
+    if (fixo) [document.documentElement, document.body].forEach(function (x) {
       if (x && getComputedStyle(x).overflow === 'hidden') x.style.setProperty('overflow', 'auto', 'important');
     });
     try { chrome.webview.postMessage('contar'); } catch (e) {}
   }
+  function verificar(el) {
+    if (noYouTube || !el.isConnected) return;
+    if (el.tagName === 'VIDEO') { if (videoAnuncio(el)) tirar(el.closest('a') || el); return; }
+    if (ehAnuncio(el)) { tirar(el); return; }
+    if (el.querySelectorAll) {   // video de anuncio solto no meio da pagina
+      var vs = el.querySelectorAll('video');
+      for (var i = 0; i < vs.length; i++) { if (videoAnuncio(vs[i])) tirar(vs[i].closest('a') || vs[i]); }
+    }
+  }
+  // Video que comeca a tocar: se for anuncio, sai (pega tambem o que virou loop/mudo depois)
+  document.addEventListener('play', function (e) { if (e.target.tagName === 'VIDEO') verificar(e.target); }, true);
   // Botao de fechar achado: sobe pelas caixas acima dele procurando o pop-up
   function ehFechar(x) {
     var t = (x.textContent || '').trim();
@@ -458,7 +513,7 @@ $Protecao = @'
     var todos = document.body.querySelectorAll('*');
     for (var i = 0; i < todos.length; i++) {
       var x = todos[i];
-      if (x.offsetParent === null || x.tagName === 'A') verificar(x);
+      if (x.offsetParent === null || x.tagName === 'A' || x.tagName === 'VIDEO') verificar(x);
       else if (x.childElementCount === 0 && ehFechar(x)) subir(x);
     }
   }
@@ -570,7 +625,8 @@ $Protecao = @'
     var videos = document.getElementsByTagName('video');
     for (var i = 0; i < videos.length; i++) {
       var r = videos[i].getBoundingClientRect();
-      if (r.width < 200 || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) continue;
+      if (r.width < 200 || (videos[i].loop && videos[i].muted)) continue;   // video pequeno ou de anuncio: sem botao
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) continue;
       if (!botao) criarBotao();
       alvo = videos[i];
       botao.style.left = Math.max(4, r.right - 140) + 'px';
@@ -835,7 +891,13 @@ function Iniciar {
   Ir-Inicio
 }
 
-$Form.add_Shown({ try { Iniciar } catch { Erro ("O SafeNav nao abriu:`n`n" + $_.Exception.Message); $Form.Close() } })
+$Form.add_Shown({
+  try { Iniciar }
+  catch {
+    [void](Caixa 'SafeNav could not start.' 'O SafeNav nao abriu.' 'SafeNav no pudo abrir.' -Detalhe $_.Exception.Message)
+    $Form.Close()
+  }
+})
 $Form.add_FormClosing({ $Web.Dispose() })
 
 [Windows.Forms.Application]::Run($Form)
