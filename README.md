@@ -26,6 +26,15 @@ Se mudar a pasta de lugar, rode o `SafeNav.ps1` de novo para o atalho se ajustar
 - **YouTube:** tem bloqueio próprio, que tira os anúncios do player antes de tocar.
 - **Escudo:** no canto direito da barra aparece quantas coisas foram bloqueadas na página.
 
+## VPN
+
+O botão **VPN ON/OFF** na barra liga e desliga o [Cloudflare WARP](https://one.one.one.one/): grátis, sem limite de dados, app oficial da Cloudflare.
+
+- Precisa ter o WARP instalado. Se não tiver, o botão abre a página de download.
+- O SafeNav não instala nem embute VPN. Só aperta o botão do WARP.
+- Vale para o PC inteiro e continua ligada depois de fechar o SafeNav, até você desligar.
+- Troca o seu IP e esconde do provedor os sites que você abre. Não é anonimato: a Cloudflare vê o tráfego.
+
 ## O que fica no seu PC
 
 Só o programa, na pasta `SafeNav-dados`: as DLLs do WebView2 (Microsoft, com o hash conferido), a lista de bloqueio e o ícone.
@@ -56,7 +65,7 @@ $BLOQUEAR = @()   # domínios a mais para bloquear
 $PERMITIR = @()   # domínios que nunca bloqueia
 ```
 
-Não há VPN embutida. Para esconder o IP, use uma VPN em modo proxy (ex.: [Cloudflare WARP](https://one.one.one.one/)) e coloque o endereço em `$PROXY`.
+`$PROXY` serve para usar outra VPN ou proxy só dentro do SafeNav, em vez do botão VPN.
 
 ## Limites
 
@@ -65,7 +74,7 @@ Não há VPN embutida. Para esconder o IP, use uma VPN em modo proxy (ex.: [Clou
 - **O YouTube muda o player com frequência.** Se os anúncios voltarem, o bloqueio dele precisa ser atualizado.
 - **Login não funciona bem:** os cookies são apagados a cada troca de site.
 - **Nenhum navegador é 100% seguro.** Uma falha no próprio motor pode ser explorada por um site, mesmo sem download. No Windows 10 e 11 o motor se atualiza sozinho.
-- **A rede vê os sites que você abre:** provedor e roteador. Para esconder isso, use VPN.
+- **Sem VPN, a rede vê os sites que você abre:** provedor e roteador.
 
 ## Licença
 
