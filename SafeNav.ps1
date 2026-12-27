@@ -19,33 +19,93 @@ $PERMITIR = @()   # dominios que nunca bloqueia.   Ex.: @('meuplayer.com')
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
-# Caixa de mensagem do SafeNav: a mesma frase em ingles, portugues e espanhol, com botoes Yes/No (ou OK).
+# Emblema em pixel art (16 x 16): escudo vermelho com botao play. Desenhado aqui mesmo, sem arquivo de imagem.
+# Cada letra e um pixel:  . vazio   L vermelho claro   M vermelho   D vermelho escuro   K fundo   W branco   G cinza
+$Pixel = @(
+  '................',
+  '.LLLLLLLLLLLLLL.',
+  '.LKKKKKKKKKKKKD.',
+  '.LKKKKKKKKKKKKD.',
+  '.LKKKKWWKKKKKKD.',
+  '.LKKKKWWWKKKKKD.',
+  '.LKKKKWWWWKKKKD.',
+  '.LKKKKWWWWWKKKD.',
+  '.LKKKKWWWWGKKKD.',
+  '.LKKKKWWWGKKKKD.',
+  '..LKKKWWGKKKKD..',
+  '..MKKKWGKKKKKD..',
+  '...MKKKKKKKKD...',
+  '....MMKKKKDD....',
+  '......DDDD......',
+  '................'
+)
+$PixelCor = @{ L = '#FF6B5E'; M = '#E5352B'; D = '#A3231B'; K = '#161D26'; W = '#F4F2EE'; G = '#9AA3AD' }
+
+# Desenha o emblema no tamanho pedido (multiplo de 16 fica mais nitido), pixel por pixel
+function Desenhar-Icone([int]$t) {
+  $base = New-Object Drawing.Bitmap(16, 16)
+  for ($y = 0; $y -lt 16; $y++) { for ($x = 0; $x -lt 16; $x++) {
+    $c = [string]$Pixel[$y][$x]
+    if ($c -ne '.') { $base.SetPixel($x, $y, [Drawing.ColorTranslator]::FromHtml($PixelCor[$c])) }
+  } }
+  $bmp = New-Object Drawing.Bitmap($t, $t)
+  $g = [Drawing.Graphics]::FromImage($bmp)
+  $g.InterpolationMode = 'NearestNeighbor'; $g.PixelOffsetMode = 'Half'
+  $g.DrawImage($base, 0, 0, $t, $t)
+  $g.Dispose(); $base.Dispose()
+  $bmp
+}
+
+# Caixa de mensagem do SafeNav: emblema, a mesma frase em ingles, portugues e espanhol, e botoes Yes/No (ou OK).
 # Devolve $true para Yes/OK. -Detalhe acrescenta o erro tecnico no fim.
 function Caixa($en, $pt, $es, $Detalhe, [switch]$Pergunta) {
+  $escuro = [Drawing.Color]::FromArgb(9, 13, 18); $claro = [Drawing.Color]::FromArgb(244, 242, 238)
+  $verm = [Drawing.Color]::FromArgb(229, 53, 43); $cinza = [Drawing.Color]::FromArgb(110, 127, 141)
   $f = New-Object Windows.Forms.Form
   $f.Text = 'SafeNav'; $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'
   $f.MaximizeBox = $false; $f.MinimizeBox = $false; $f.TopMost = $true
   $f.AutoSize = $true; $f.AutoSizeMode = 'GrowAndShrink'
-  $f.BackColor = [Drawing.Color]::FromArgb(9, 13, 18); $f.ForeColor = [Drawing.Color]::FromArgb(244, 242, 238)
-  $f.Font = New-Object Drawing.Font('Segoe UI', 10)
-  $tudo = New-Object Windows.Forms.FlowLayoutPanel
-  $tudo.FlowDirection = 'TopDown'; $tudo.AutoSize = $true; $tudo.Padding = New-Object Windows.Forms.Padding(18)
-  $texto = New-Object Windows.Forms.Label
-  $texto.AutoSize = $true; $texto.MaximumSize = New-Object Drawing.Size(440, 0)
-  $texto.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 16)
-  $texto.Text = "$en`n`n$pt`n`n$es"
-  if ($Detalhe) { $texto.Text += "`n`n$Detalhe" }
+  $f.BackColor = $escuro; $f.ForeColor = $claro; $f.Font = New-Object Drawing.Font('Segoe UI', 10)
+  $f.Icon = [Drawing.Icon]::FromHandle((Desenhar-Icone 32).GetHicon())
+
+  $tabela = New-Object Windows.Forms.TableLayoutPanel
+  $tabela.ColumnCount = 2; $tabela.AutoSize = $true; $tabela.Padding = New-Object Windows.Forms.Padding(20, 18, 24, 18)
+  function Linha($esq, $dir) { $tabela.Controls.Add($esq); $tabela.Controls.Add($dir) }
+  function Texto($t, $cor, $fonte, $margem) {
+    $l = New-Object Windows.Forms.Label
+    $l.Text = $t; $l.AutoSize = $true; $l.ForeColor = $cor; $l.MaximumSize = New-Object Drawing.Size(400, 0)
+    if ($fonte) { $l.Font = $fonte }
+    $l.Margin = New-Object Windows.Forms.Padding(0, 0, 12, $margem)
+    $l
+  }
+  # topo: emblema + SafeNav.
+  $img = New-Object Windows.Forms.PictureBox
+  $img.Image = Desenhar-Icone 32; $img.Size = New-Object Drawing.Size(32, 32)
+  $img.Margin = New-Object Windows.Forms.Padding(0, 0, 12, 14)
+  $nome = Texto 'SafeNav.' $claro (New-Object Drawing.Font('Segoe UI', 15, [Drawing.FontStyle]::Bold)) 14
+  Linha $img $nome
+  # uma linha por idioma: EN / PT / ES
+  $sigla = New-Object Drawing.Font('Consolas', 9, [Drawing.FontStyle]::Bold)
+  foreach ($par in @(@('EN', $en), @('PT', $pt), @('ES', $es))) {
+    $s = Texto $par[0] $verm $sigla 10; $s.Padding = New-Object Windows.Forms.Padding(0, 3, 0, 0)
+    Linha $s (Texto $par[1] $claro $null 10)
+  }
+  if ($Detalhe) { Linha (Texto '' $cinza $null 0) (Texto $Detalhe $cinza (New-Object Drawing.Font('Consolas', 8.5)) 10) }
+  # botoes
   $botoes = New-Object Windows.Forms.FlowLayoutPanel
-  $botoes.AutoSize = $true
+  $botoes.AutoSize = $true; $botoes.Margin = New-Object Windows.Forms.Padding(0, 8, 0, 0)
   $nomes = if ($Pergunta) { 'Yes', 'No' } else { , 'OK' }
   foreach ($n in $nomes) {
     $b = New-Object Windows.Forms.Button
-    $b.Text = $n; $b.DialogResult = $n; $b.Size = New-Object Drawing.Size(88, 32)
+    $b.Text = $n; $b.DialogResult = $n; $b.Size = New-Object Drawing.Size(92, 32); $b.Cursor = 'Hand'
     $b.FlatStyle = 'Flat'; $b.FlatAppearance.BorderSize = 0; $b.ForeColor = [Drawing.Color]::White
-    $b.BackColor = if ($n -eq 'No') { [Drawing.Color]::FromArgb(30, 39, 49) } else { [Drawing.Color]::FromArgb(229, 53, 43) }
+    $b.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold)
+    $b.BackColor = if ($n -eq 'No') { [Drawing.Color]::FromArgb(30, 39, 49) } else { $verm }
+    $b.Margin = New-Object Windows.Forms.Padding(0, 0, 8, 0)
     $botoes.Controls.Add($b)
   }
-  $tudo.Controls.Add($texto); $tudo.Controls.Add($botoes); $f.Controls.Add($tudo)
+  Linha (Texto '' $cinza $null 0) $botoes
+  $f.Controls.Add($tabela)
   $f.AcceptButton = $botoes.Controls[0]
   if ($Pergunta) { $f.CancelButton = $botoes.Controls[1] }
   $r = $f.ShowDialog(); $f.Dispose()
@@ -143,13 +203,21 @@ $Mutex = New-Object Threading.Mutex($true, 'Local\SafeNav', [ref]$primeira)
 if (-not $primeira) { [void](Caixa 'SafeNav is already open.' 'O SafeNav ja esta aberto.' 'SafeNav ya esta abierto.'); exit }
 
 # ============================== preparar (1a vez) ==============================
+# Tela de carregamento: emblema, SafeNav. e o que esta fazendo (EN / PT / ES)
 $Aviso = New-Object Windows.Forms.Form
 $Aviso.FormBorderStyle = 'None'; $Aviso.StartPosition = 'CenterScreen'; $Aviso.BackColor = $Fundo
-$Aviso.Size = New-Object Drawing.Size((px 420), (px 110)); $Aviso.Text = 'SafeNav'
+$Aviso.Size = New-Object Drawing.Size((px 440), (px 132)); $Aviso.Text = 'SafeNav'; $Aviso.ShowInTaskbar = $false
+$AvisoImg = New-Object Windows.Forms.PictureBox
+$AvisoImg.Image = Desenhar-Icone 64; $AvisoImg.SizeMode = 'CenterImage'; $AvisoImg.Dock = 'Left'; $AvisoImg.Width = px 108
+$AvisoNome = New-Object Windows.Forms.Label
+$AvisoNome.Text = 'SafeNav.'; $AvisoNome.Dock = 'Top'; $AvisoNome.Height = px 48; $AvisoNome.TextAlign = 'BottomLeft'
+$AvisoNome.ForeColor = $Claro; $AvisoNome.Font = New-Object Drawing.Font('Segoe UI', 17, [Drawing.FontStyle]::Bold)
 $AvisoTxt = New-Object Windows.Forms.Label
-$AvisoTxt.Dock = 'Fill'; $AvisoTxt.TextAlign = 'MiddleCenter'; $AvisoTxt.ForeColor = $Claro
-$AvisoTxt.Font = New-Object Drawing.Font('Segoe UI', 11)
-$Aviso.Controls.Add($AvisoTxt)
+$AvisoTxt.Dock = 'Fill'; $AvisoTxt.ForeColor = [Drawing.ColorTranslator]::FromHtml('#9AA3AD')
+$AvisoTxt.Font = New-Object Drawing.Font('Segoe UI', 9)
+$AvisoLinha = New-Object Windows.Forms.Panel
+$AvisoLinha.Dock = 'Bottom'; $AvisoLinha.Height = px 3; $AvisoLinha.BackColor = $Verm
+$Aviso.Controls.AddRange(@($AvisoTxt, $AvisoNome, $AvisoImg, $AvisoLinha))
 
 function Status($texto) {
   if (-not $Aviso.Visible) { $Aviso.Show() }
@@ -238,27 +306,6 @@ if (-not (Tem-Motor)) {
 }
 
 # ============================== icone e atalho ==============================
-# O icone e desenhado aqui mesmo, sem arquivo extra: quadrado escuro com a diagonal vermelha.
-function Desenhar-Icone([int]$t) {
-  $bmp = New-Object Drawing.Bitmap($t, $t)
-  $g = [Drawing.Graphics]::FromImage($bmp)
-  $g.SmoothingMode = 'AntiAlias'
-  $k = $t / 256.0; $d = [float](104 * $k); $f = [float]($t - 1)
-  $borda = New-Object Drawing.Drawing2D.GraphicsPath   # quadrado de cantos redondos
-  $borda.AddArc([float]0, [float]0, $d, $d, [float]180, [float]90)
-  $borda.AddArc($f - $d, [float]0, $d, $d, [float]270, [float]90)
-  $borda.AddArc($f - $d, $f - $d, $d, $d, [float]0, [float]90)
-  $borda.AddArc([float]0, $f - $d, $d, $d, [float]90, [float]90)
-  $borda.CloseFigure()
-  $g.FillPath((New-Object Drawing.SolidBrush $Fundo), $borda)
-  $g.SetClip($borda)
-  $g.FillPolygon((New-Object Drawing.SolidBrush $Verm), [Drawing.PointF[]]@(
-    (New-Object Drawing.PointF((66 * $k), (270 * $k))), (New-Object Drawing.PointF((150 * $k), (-14 * $k))),
-    (New-Object Drawing.PointF((200 * $k), (-14 * $k))), (New-Object Drawing.PointF((116 * $k), (270 * $k)))))
-  $g.Dispose()
-  $bmp
-}
-
 # Arquivo .ico (formato padrao: cabecalho + imagens PNG), usado pelo atalho
 function Salvar-Icone($arquivo) {
   $imagens = foreach ($t in 16, 32, 48, 256) {
@@ -359,6 +406,7 @@ body{background:#090D12;color:#F4F2EE;font-family:"Segoe UI Variable Display","S
   background:linear-gradient(90deg,rgba(229,53,43,0),rgba(229,53,43,.55) 30%,rgba(229,53,43,.95) 50%,rgba(229,53,43,.55) 70%,rgba(229,53,43,0))}
 .queda{position:fixed;inset:0;background:linear-gradient(180deg,rgba(9,13,18,0) 35%,rgba(9,13,18,.85))}
 main{position:relative;height:100%;padding:4vw 5vw;display:flex;flex-direction:column}
+.emblema svg{display:block;width:64px;height:64px;margin-bottom:22px;shape-rendering:crispEdges}
 h1{font-size:clamp(56px,9vw,148px);font-weight:700;line-height:.98;letter-spacing:-.035em}
 h1 b{color:#E5352B}
 h2{margin-top:18px;font-size:clamp(22px,2.4vw,38px);font-weight:600;line-height:1.15;letter-spacing:-.01em}
@@ -378,6 +426,7 @@ select:focus{border-color:#E5352B}
 </style></head><body>
 <div class="facho"></div><div class="queda"></div>
 <main>
+  <div class="emblema">__PIXEL__</div>
   <h1>SafeNav<b>.</b></h1>
   <h2>Veja v&iacute;deos sem an&uacute;ncios.</h2>
   <p>Sem pop-up, sem casa de aposta, sem download e sem hist&oacute;rico. Fechou, sumiu.</p>
@@ -402,6 +451,12 @@ document.getElementById('f').onsubmit = function (e) {
 };
 </script></body></html>
 '@
+# O mesmo emblema na tela inicial, como SVG (um quadradinho por pixel)
+$quadrados = for ($y = 0; $y -lt 16; $y++) { for ($x = 0; $x -lt 16; $x++) {
+  $c = [string]$Pixel[$y][$x]
+  if ($c -ne '.') { "<rect x='$x' y='$y' width='1' height='1' fill='$($PixelCor[$c])'/>" }
+} }
+$Inicio = $Inicio.Replace('__PIXEL__', "<svg viewBox='0 0 16 16'>$(-join $quadrados)</svg>")
 
 # ============================== protecao em toda pagina ==============================
 # Roda dentro de cada pagina e iframe, antes do codigo do site.
@@ -655,7 +710,7 @@ $Protecao = @'
 # ============================== janela ==============================
 $Form = New-Object Windows.Forms.Form
 $Form.Text = 'SafeNav'
-$Form.Icon = [Drawing.Icon]::FromHandle((Desenhar-Icone (px 48)).GetHicon())
+$Form.Icon = [Drawing.Icon]::FromHandle((Desenhar-Icone 48).GetHicon())
 $Form.BackColor = $Fundo
 $Form.StartPosition = 'CenterScreen'
 $Form.Size = New-Object Drawing.Size((px 1280), (px 800))
@@ -667,21 +722,19 @@ $Barra = New-Object Windows.Forms.Panel
 $Barra.Dock = 'Top'; $Barra.Height = px 54; $Barra.BackColor = $Fundo
 $Barra.Padding = New-Object Windows.Forms.Padding((px 12), (px 9), (px 12), (px 9))
 
-# Logo: diagonal vermelha + "SafeNav."
+# Logo: emblema em pixel art + "SafeNav."
+$LogoImg = Desenhar-Icone (16 * [Math]::Max(1, [Math]::Round((px 28) / 16)))
 $Logo = New-Object Windows.Forms.Panel
-$Logo.Dock = 'Left'; $Logo.Width = px 132; $Logo.Cursor = 'Hand'
+$Logo.Dock = 'Left'; $Logo.Width = px 150; $Logo.Cursor = 'Hand'
 $FonteLogo = New-Object Drawing.Font('Segoe UI', 13, [Drawing.FontStyle]::Bold)
 $Logo.add_Paint({
   param($s, $e)
-  $h = $s.Height
-  $e.Graphics.SmoothingMode = 'AntiAlias'
-  $e.Graphics.FillPolygon((New-Object Drawing.SolidBrush $Verm), [Drawing.Point[]]@(
-    (New-Object Drawing.Point((px 2), [int]($h * .8))), (New-Object Drawing.Point((px 10), [int]($h * .2))),
-    (New-Object Drawing.Point((px 15), [int]($h * .2))), (New-Object Drawing.Point((px 7), [int]($h * .8)))))
-  $y = [int](($h - $FonteLogo.Height) / 2)
+  $h = $s.Height; $lado = $LogoImg.Width
+  $e.Graphics.DrawImage($LogoImg, 0, [int](($h - $lado) / 2), $lado, $lado)
+  $x = $lado + (px 8); $y = [int](($h - $FonteLogo.Height) / 2)
   $w = [Windows.Forms.TextRenderer]::MeasureText('SafeNav', $FonteLogo).Width
-  [Windows.Forms.TextRenderer]::DrawText($e.Graphics, 'SafeNav', $FonteLogo, (New-Object Drawing.Point((px 20), $y)), $Claro)
-  [Windows.Forms.TextRenderer]::DrawText($e.Graphics, '.', $FonteLogo, (New-Object Drawing.Point(((px 20) + $w - (px 8)), $y)), $Verm)
+  [Windows.Forms.TextRenderer]::DrawText($e.Graphics, 'SafeNav', $FonteLogo, (New-Object Drawing.Point($x, $y)), $Claro)
+  [Windows.Forms.TextRenderer]::DrawText($e.Graphics, '.', $FonteLogo, (New-Object Drawing.Point(($x + $w - (px 8)), $y)), $Verm)
 })
 
 $BtnInicio = New-Object Windows.Forms.Label
