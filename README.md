@@ -9,6 +9,9 @@ Navegador simples para Windows, só para ver vídeo. Sem anúncio, sem pop-up, s
 1. Baixe o [`SafeNav.ps1`](SafeNav.ps1) e coloque numa pasta.
 2. Clique com o botão direito no arquivo e escolha **Executar com o PowerShell**.
 3. Na primeira vez ele baixa o que precisa, leva alguns segundos e abre sozinho.
+4. Ele pergunta se quer um atalho na área de trabalho, com o ícone dele. Depois disso, é só dar dois cliques no atalho.
+
+Se mudar o `SafeNav.ps1` de pasta, o atalho para de funcionar. Para criar de novo, apague `SafeNav-dados\atalho.txt` e abra o SafeNav.
 
 ## Compatibilidade
 
@@ -28,14 +31,15 @@ Tudo vai para a pasta `SafeNav-dados`, ao lado do arquivo:
 - **Motor WebView2**: só se faltar (Windows 7/8). O SafeNav pergunta antes, confere a assinatura da Microsoft e mostra o instalador.
 - **Lista de bloqueio**: um arquivo de texto ([HaGeZi](https://github.com/hagezi/dns-blocklists)), atualizado a cada 3 dias.
 
-Nenhum `.exe` é baixado nem executado. Para remover, apague o `SafeNav.ps1` e a pasta `SafeNav-dados`.
+Nenhum programa de terceiro é baixado. O único `.exe` possível é o instalador oficial do motor, e só se ele faltar e você confirmar. Para remover, apague o `SafeNav.ps1` e a pasta `SafeNav-dados`.
 
 ## O que ele faz
 
-- Corta anúncio e rastreador antes de carregar (cerca de 330 mil domínios).
+- Corta anúncio e rastreador antes de carregar (cerca de 450 mil domínios).
+- Bloqueia casas de aposta: o redirecionamento para bet não abre.
 - Não abre janela nova nem pop-up: é uma tela só.
 - Não baixa nenhum arquivo.
-- Não salva cookies, cache nem histórico. Tudo é apagado ao fechar.
+- Não salva cookies, cache nem histórico. Tudo é apagado ao fechar, e o cache de DNS do Windows (onde ficam os nomes dos sites visitados) é limpo.
 - Nega notificação, câmera, microfone e localização.
 - **Isolar vídeo**: passe o mouse no vídeo e clique no botão para ver só ele em tela cheia, sem nada do site por cima.
 
@@ -53,6 +57,8 @@ $PERMITIR = @()   # domínios que nunca bloqueia
 
 ## Limites
 
+- **Rastro no PC:** o histórico de navegação não fica salvo. Mas o próprio Windows registra que o PowerShell foi aberto, e o provedor de internet e o roteador veem quais sites você acessou. Para esconder isso da rede, use VPN.
+- **Segurança:** nada é baixado, mas nenhum navegador é 100% seguro. Uma falha no próprio motor pode ser explorada por um site, mesmo sem download. No Windows 10/11 o motor se atualiza sozinho; no 7/8 ele está parado desde 2023.
 - Login exigido pelo site não dá para pular.
 - Nenhum bloqueador pega 100% dos anúncios. Se passar algum, coloque o domínio em `$BLOQUEAR`.
 - Se um player não carregar, coloque o domínio dele em `$PERMITIR`.

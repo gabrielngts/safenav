@@ -35,7 +35,7 @@ Add-Type -AssemblyName System.Drawing, System.IO.Compression.FileSystem
 
 $Pasta    = Join-Path $PSScriptRoot 'SafeNav-dados'
 $Lib      = Join-Path $Pasta 'webview2-1.0.1518.46'
-$ListaArq = Join-Path $Pasta 'bloqueio.txt'
+$ListaArq = Join-Path $Pasta 'bloqueio-v2.txt'   # v2: com casas de aposta
 $Sessao   = Join-Path $env:TEMP ('SafeNav-' + [Guid]::NewGuid().ToString('N'))   # apagada ao fechar
 
 # SDK de jan/2023: o mais novo que conversa com o motor 109 (ultimo do Windows 7/8). Roda com .NET 4.5.
@@ -44,7 +44,8 @@ $SdkHash   = '63020B2D569D09A2098AE1CA20DD4CC281885F794AA00FC8812C6AB52DD49618'
 $Listas = @(
   'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt',
   'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt',
-  'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.mini-onlydomains.txt'
+  'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.mini-onlydomains.txt',
+  'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/gambling.medium-onlydomains.txt'   # casas de aposta
 )
 # Bloqueios que ja vem no arquivo (pop-under, anuncio e rastreador mais comuns)
 $Base = 'popads.net popcash.net propellerads.com propu.sh monetag.com onclickads.net onclkds.com adsterra.com ' +
@@ -64,9 +65,11 @@ Add-Type -Namespace SafeNav -Name Win -MemberDefinition @'
 [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int modo);
 [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int valor, int tam);
+[DllImport("shell32.dll")] public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);
 '@
 [void][SafeNav.Win]::ShowWindow([SafeNav.Win]::GetConsoleWindow(), 0)   # esconde a janela preta do PowerShell
 [void][SafeNav.Win]::SetProcessDPIAware()                                 # texto nitido em tela de alta resolucao
+[void][SafeNav.Win]::SetCurrentProcessExplicitAppUserModelID('SafeNav')   # icone proprio na barra de tarefas
 [Windows.Forms.Application]::EnableVisualStyles()
 
 $g = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $Escala = $g.DpiX / 96; $g.Dispose()
@@ -110,7 +113,7 @@ function Baixar($url, $arquivo) {
 try {
   New-Item -ItemType Directory -Force $Pasta | Out-Null
   Remove-Item "$env:TEMP\SafeNav-*" -Recurse -Force -ErrorAction SilentlyContinue   # sobra de sessao que caiu
-  Remove-Item "$Pasta\webview2" -Recurse -Force -ErrorAction SilentlyContinue         # versao antiga do SafeNav
+  Remove-Item "$Pasta\webview2", "$Pasta\bloqueio.txt" -Recurse -Force -ErrorAction SilentlyContinue   # sobras de versao antiga
 
   # DLLs do WebView2 (pacote oficial da Microsoft no nuget.org)
   if (-not (Test-Path "$Lib\Microsoft.Web.WebView2.WinForms.dll")) {
@@ -173,6 +176,67 @@ if (-not (Tem-Motor)) {
     Start-Process 'https://developer.microsoft.com/microsoft-edge/webview2/'
     exit
   }
+}
+
+# ============================== icone e atalho ==============================
+# O icone e desenhado aqui mesmo, sem arquivo extra: quadrado escuro com a diagonal vermelha.
+function Desenhar-Icone([int]$t) {
+  $bmp = New-Object Drawing.Bitmap($t, $t)
+  $g = [Drawing.Graphics]::FromImage($bmp)
+  $g.SmoothingMode = 'AntiAlias'
+  $k = $t / 256.0; $d = [float](104 * $k); $f = [float]($t - 1)
+  $borda = New-Object Drawing.Drawing2D.GraphicsPath   # quadrado de cantos redondos
+  $borda.AddArc([float]0, [float]0, $d, $d, [float]180, [float]90)
+  $borda.AddArc($f - $d, [float]0, $d, $d, [float]270, [float]90)
+  $borda.AddArc($f - $d, $f - $d, $d, $d, [float]0, [float]90)
+  $borda.AddArc([float]0, $f - $d, $d, $d, [float]90, [float]90)
+  $borda.CloseFigure()
+  $g.FillPath((New-Object Drawing.SolidBrush $Fundo), $borda)
+  $g.SetClip($borda)
+  $g.FillPolygon((New-Object Drawing.SolidBrush $Verm), [Drawing.PointF[]]@(
+    (New-Object Drawing.PointF((66 * $k), (270 * $k))), (New-Object Drawing.PointF((150 * $k), (-14 * $k))),
+    (New-Object Drawing.PointF((200 * $k), (-14 * $k))), (New-Object Drawing.PointF((116 * $k), (270 * $k)))))
+  $g.Dispose()
+  $bmp
+}
+
+# Arquivo .ico (formato padrao: cabecalho + imagens PNG), usado so pelo atalho
+function Salvar-Icone($arquivo) {
+  $imagens = foreach ($t in 16, 32, 48, 256) {
+    $ms = New-Object IO.MemoryStream
+    (Desenhar-Icone $t).Save($ms, [Drawing.Imaging.ImageFormat]::Png)
+    , @($t, $ms.ToArray())
+  }
+  $w = New-Object IO.BinaryWriter([IO.File]::Create($arquivo))
+  $w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]$imagens.Count)
+  $pos = 6 + 16 * $imagens.Count
+  foreach ($i in $imagens) {
+    $lado = [byte]($i[0] % 256)   # 0 = 256 px
+    $w.Write($lado); $w.Write($lado); $w.Write([byte]0); $w.Write([byte]0)
+    $w.Write([uint16]1); $w.Write([uint16]32); $w.Write([uint32]$i[1].Length); $w.Write([uint32]$pos)
+    $pos += $i[1].Length
+  }
+  foreach ($i in $imagens) { $w.Write([byte[]]$i[1]) }
+  $w.Close()
+}
+
+# Atalho na area de trabalho: pergunta uma vez so. Para perguntar de novo, apague SafeNav-dados\atalho.txt
+if (-not (Test-Path "$Pasta\atalho.txt")) {
+  $r = [Windows.Forms.MessageBox]::Show("Criar um atalho do SafeNav na area de trabalho?`n`nAssim ele abre com dois cliques, com o icone dele.", 'SafeNav', 'YesNo', 'Question')
+  if ($r -eq 'Yes') {
+    try {
+      Salvar-Icone "$Pasta\SafeNav.ico"
+      $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'SafeNav.lnk'))
+      $lnk.TargetPath = "$PSHOME\powershell.exe"
+      # Bypass so para este processo: e o mesmo que o "Executar com o PowerShell" do Windows faz
+      $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
+      $lnk.WorkingDirectory = $PSScriptRoot
+      $lnk.IconLocation = "$Pasta\SafeNav.ico"
+      $lnk.Description = 'SafeNav - so o video'
+      $lnk.Save()
+    } catch { Erro ("Nao consegui criar o atalho: " + $_.Exception.Message) }
+  }
+  Set-Content "$Pasta\atalho.txt" $r
 }
 
 # ============================== bloqueio ==============================
@@ -305,6 +369,7 @@ $Protecao = @'
 # ============================== janela ==============================
 $Form = New-Object Windows.Forms.Form
 $Form.Text = 'SafeNav'
+$Form.Icon = [Drawing.Icon]::FromHandle((Desenhar-Icone (px 48)).GetHicon())
 $Form.BackColor = $Fundo
 $Form.StartPosition = 'CenterScreen'
 $Form.Size = New-Object Drawing.Size((px 1280), (px 800))
@@ -489,4 +554,6 @@ for ($i = 0; $i -lt 40 -and (Test-Path $Sessao); $i++) {
   Remove-Item $Sessao -Recurse -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 250
 }
+# O Windows guarda os nomes dos sites visitados no cache de DNS (ipconfig /displaydns mostra). Limpa.
+& "$env:SystemRoot\System32\ipconfig.exe" /flushdns | Out-Null
 $Mutex.ReleaseMutex()
