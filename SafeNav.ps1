@@ -273,6 +273,8 @@ if ($Bloqueio.Count -lt 1000) {
 }
 $Digitados = New-Object 'System.Collections.Generic.HashSet[string]'   # site que voce digita (e subdominios) nunca e bloqueado
 $Visitados = New-Object 'System.Collections.Generic.HashSet[string]'   # sites abertos nesta sessao (para o "voltar")
+$Clicados  = New-Object 'System.Collections.Generic.HashSet[string]'   # sites de links de verdade que voce clicou
+$Senha     = [Guid]::NewGuid().ToString('N')                            # so a protecao da pagina sabe (links clicados)
 
 # Buscadores da tela inicial. Sempre abre no DuckDuckGo; trocar vale ate fechar (nada e gravado).
 $Buscas = [ordered]@{
@@ -382,44 +384,100 @@ $Protecao = @'
     Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: function () { return true; } });
   } catch (e) {}
 
-  // Anuncio por cima da pagina: camada fixa grande com iframe ou link de outro site, e link invisivel ou gigante.
-  // E removido no instante em que o site cria, antes de aparecer na tela. Player de video e captcha ficam.
+  // Nenhum pop-up na tela. Removido no instante em que o site cria ou mostra, antes de aparecer:
+  //  - janela flutuante com botao de fechar (x, Fechar, Close, Pular): o "alerta gigante", GIF ou video de anuncio
+  //  - fundo escuro e vazio que cobre a tela por tras do pop-up
+  //  - camada fixa com iframe ou link de outro site, e link invisivel ou gigante por cima do video
+  // O player de verdade fica: o anuncio fica ao lado dele, nunca em volta. Captcha (Cloudflare etc.) tambem fica.
   var meuSite = location.hostname.split('.').slice(-2).join('.');
   var confiaveis = /(^|\.)(cloudflare\.com|hcaptcha\.com|recaptcha\.net|google\.com|gstatic\.com)$/;
+  var fecharTexto = /^(x|\u00d7|\u2715|\u2716|\u2a2f|fechar|close|pular|skip|skip ad|fechar an\u00fancio)$/i;
   function deFora(url) {
     try {
       var h = new URL(url, location.href).hostname;
       return !!h && h.slice(-meuSite.length) !== meuSite && !confiaveis.test(h);
     } catch (e) { return false; }
   }
+  function temFechar(el) {
+    var itens = el.querySelectorAll('button, a, span, div, i, svg, img');
+    for (var i = 0; i < itens.length && i < 80; i++) {
+      var t = (itens[i].textContent || '').trim();
+      var nome = (itens[i].getAttribute('class') || '') + ' ' + (itens[i].id || '') + ' ' + (itens[i].getAttribute('aria-label') || '');
+      if ((t.length <= 12 && fecharTexto.test(t)) || /close|fechar|dismiss/i.test(nome)) return true;
+    }
+    return false;
+  }
+  function temCaptcha(el) {
+    var f = el.tagName === 'IFRAME' ? [el] : el.querySelectorAll('iframe');
+    for (var i = 0; i < f.length; i++) { try { if (confiaveis.test(new URL(f[i].src, location.href).hostname)) return true; } catch (e) {} }
+    return false;
+  }
   function ehAnuncio(el) {
-    if (el.nodeType !== 1 || el === document.body || el === document.documentElement) return false;
-    if (el.tagName === 'VIDEO' || (el.querySelector && el.querySelector('video'))) return false;
+    if (el.nodeType !== 1 || el === document.body || el === document.documentElement || !el.querySelector) return false;
+    if (el.tagName === 'VIDEO' || el.querySelector('video') || temCaptcha(el)) return false;
     var st = getComputedStyle(el);
     if (st.position !== 'fixed' && st.position !== 'absolute') return false;
+    if (st.display === 'none' || st.visibility === 'hidden') return false;
     var r = el.getBoundingClientRect();
-    var grande = r.width * r.height > innerWidth * innerHeight * 0.25;
-    if (el.tagName === 'A' && deFora(el.href) && (grande || +st.opacity < 0.1)) return true;
-    if (st.position === 'fixed' && grande && (parseInt(st.zIndex, 10) || 0) >= 100) {
+    var parte = (r.width * r.height) / (innerWidth * innerHeight);
+    var z = parseInt(st.zIndex, 10) || 0;
+    if (el.tagName === 'A' && deFora(el.href) && (parte > 0.25 || +st.opacity < 0.1)) return true;
+    if (z < 10 || parte < 0.03) return false;
+    if (temFechar(el)) return true;
+    if (st.position !== 'fixed') return false;
+    if (parte > 0.5 && (el.innerText || '').trim().length < 3) return true;   // fundo vazio cobrindo a tela
+    if (parte > 0.25) {
       var f = el.tagName === 'IFRAME' ? el : el.querySelector('iframe');
       var a = el.tagName === 'A' ? el : el.querySelector('a[href]');
       if ((f && deFora(f.src)) || (a && deFora(a.href))) return true;
     }
     return false;
   }
+  var noYouTube = /(^|\.)youtube\.com$/.test(location.hostname);   // la o bloqueio especifico cuida; aqui so atrapalharia
   function verificar(el) {
-    if (el.isConnected && ehAnuncio(el)) {
-      el.remove();
-      try { chrome.webview.postMessage('contar'); } catch (e) {}
+    if (noYouTube || !el.isConnected || !ehAnuncio(el)) return;
+    el.remove();
+    // pop-up costuma travar a rolagem da pagina: destrava
+    [document.documentElement, document.body].forEach(function (x) {
+      if (x && getComputedStyle(x).overflow === 'hidden') x.style.setProperty('overflow', 'auto', 'important');
+    });
+    try { chrome.webview.postMessage('contar'); } catch (e) {}
+  }
+  // Botao de fechar achado: sobe pelas caixas acima dele procurando o pop-up
+  function ehFechar(x) {
+    var t = (x.textContent || '').trim();
+    var nome = (x.getAttribute('class') || '') + ' ' + (x.id || '') + ' ' + (x.getAttribute('aria-label') || '');
+    return (t.length <= 12 && fecharTexto.test(t)) || /close|fechar|dismiss/i.test(nome);
+  }
+  function subir(x) {
+    if (noYouTube) return;
+    for (var n = 0; x && n < 8; n++, x = x.parentElement) { if (ehAnuncio(x)) { verificar(x); return; } }
+  }
+  function varrer() {
+    if (!document.body) return;
+    var todos = document.body.querySelectorAll('*');
+    for (var i = 0; i < todos.length; i++) {
+      var x = todos[i];
+      if (x.offsetParent === null || x.tagName === 'A') verificar(x);
+      else if (x.childElementCount === 0 && ehFechar(x)) subir(x);
     }
   }
   new MutationObserver(function (lista) {
     for (var i = 0; i < lista.length; i++) {
       var m = lista[i];
-      if (m.type === 'childList') { for (var j = 0; j < m.addedNodes.length; j++) verificar(m.addedNodes[j]); }
-      else if (m.target.parentNode === document.body || m.target.tagName === 'A' || m.target.tagName === 'IFRAME') verificar(m.target);
+      if (m.type === 'childList') {
+        for (var j = 0; j < m.addedNodes.length; j++) {
+          var n = m.addedNodes[j];
+          if (n.nodeType === 1) { verificar(n); if (n.isConnected && ehFechar(n)) subir(n); }
+          else if (n.nodeType === 3 && n.parentElement && ehFechar(n.parentElement)) subir(n.parentElement);   // texto "x" chegando
+        }
+      }
+      // pop-up que ja estava escondido e aparece depois (fixo: offsetParent nulo)
+      else if (m.target.offsetParent === null || m.target.tagName === 'A' || m.target.tagName === 'IFRAME') verificar(m.target);
     }
-  }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+  }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+  document.addEventListener('DOMContentLoaded', varrer);
+  window.addEventListener('load', function () { varrer(); setTimeout(varrer, 1000); setTimeout(varrer, 3000); });
 
   // WebRTC desligado: ele mostra seu IP real mesmo com VPN
   ['RTCPeerConnection', 'webkitRTCPeerConnection'].forEach(function (n) {
@@ -470,15 +528,27 @@ $Protecao = @'
     window.addEventListener(n, function (e) { if (e.dataTransfer && e.dataTransfer.types.indexOf('Files') >= 0) e.preventDefault(); }, true);
   });
 
-  // Link de verdade que abriria outra janela (target=_blank): abre aqui mesmo, na mesma tela.
-  // Ficam de fora o clique falso de script e o link invisivel ou gigante por cima da pagina (truques de anuncio).
+  // Links. So vai para outro site o link de verdade que voce clicou: quem navega e o app, com a senha desta sessao
+  // (site nenhum consegue imitar). Assim, o site nao consegue mandar a aba para um anuncio durante o seu clique.
+  // Link do proprio site que abriria outra janela (target=_blank) abre aqui mesmo.
+  var app = null;
+  try { app = chrome.webview.postMessage.bind(chrome.webview); } catch (e) {}   // guardado antes do site mexer
+  function outroSite(url) {
+    var h = new URL(url, location.href).hostname;
+    return h.split('.').slice(-2).join('.') !== location.hostname.split('.').slice(-2).join('.');
+  }
   document.addEventListener('click', function (e) {
     if (!e.isTrusted || e.button !== 0) return;
     var a = e.target && e.target.closest && e.target.closest('a[href]');
-    if (!a || !/^https?:/i.test(a.href) || !a.target || /^_(self|parent|top)$/i.test(a.target)) return;
+    if (!a || !/^https?:/i.test(a.href)) return;
     var r = a.getBoundingClientRect();
     if (r.width * r.height > innerWidth * innerHeight * 0.4 || getComputedStyle(a).opacity === '0') return;
-    a.target = window.top === window ? '_self' : '_top';
+    if (app && window.top === window && outroSite(a.href)) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      app('link:__SENHA__:' + a.href);
+      return;
+    }
+    if (a.target && !/^_(self|parent|top)$/i.test(a.target)) a.target = window.top === window ? '_self' : '_top';
   }, true);
 
   // Botao "Isolar video": coloca so o <video> em tela cheia. O que o site poe por cima fica para tras.
@@ -631,7 +701,7 @@ function Esperar($tarefa) {
 }
 
 # Liga/desliga a conferencia da lista. So os tipos de pedido que podem ser anuncio.
-$TiposConferidos = 'Document', 'Script', 'Image', 'XmlHttpRequest', 'Fetch', 'Ping', 'Other'
+$TiposConferidos = 'Document', 'Script', 'Image', 'Media', 'XmlHttpRequest', 'Fetch', 'Ping', 'Other'
 $ListaAtiva = $false
 function Lista-Ligada($ligar) {
   if ($ligar -eq $script:ListaAtiva) { return }
@@ -663,7 +733,7 @@ function Iniciar {
   $core.Settings.AreBrowserAcceleratorKeysEnabled = $false   # sem Ctrl+S (salvar pagina) e Ctrl+P (imprimir/PDF)
   $Web.AllowExternalDrop = $false                            # arrastar arquivo do PC para a pagina nao envia nada
   $core.Profile.PreferredColorScheme = 'Dark'
-  $null = Esperar ($core.AddScriptToExecuteOnDocumentCreatedAsync($Protecao))
+  $null = Esperar ($core.AddScriptToExecuteOnDocumentCreatedAsync($Protecao.Replace('__SENHA__', $Senha)))
 
   # 1. Anuncio e rastreador: cortados antes de carregar.
   #    So os tipos que podem ser anuncio passam pela lista; pedacos de video, fontes e CSS vao direto (mais leve).
@@ -688,15 +758,17 @@ function Iniciar {
   })
 
   # 3. So endereco web: arquivo do PC, programa externo (ms-store:, magnet:...) e site da lista sao barrados.
-  #    Tambem barra o site que joga a aba sozinho para outro site (redirecionamento para anuncio):
-  #    so passa o que voce digitou ou clicou, redirecionamento do servidor, saida de buscador ou site ja visitado (voltar).
+  #    Tambem barra o site que joga a aba para outro site (redirecionamento para anuncio, mesmo durante um clique):
+  #    so passa o que voce digitou, link de verdade que voce clicou, redirecionamento do servidor,
+  #    saida de buscador ou site ja visitado (voltar).
   $core.add_NavigationStarting({
     param($s, $e)
     $novo = Host-De $e.Uri
     $atual = Host-De $s.Source
-    $sozinho = -not $e.IsUserInitiated -and -not $e.IsRedirected -and $atual -and $novo -and
+    $sozinho = -not $e.IsRedirected -and $atual -and $novo -and
                (Site-De $novo) -ne (Site-De $atual) -and $SitesBusca -notcontains (Site-De $atual) -and
-               -not $Digitados.Contains((Site-De $novo)) -and -not $Visitados.Contains((Site-De $novo))
+               -not $Digitados.Contains((Site-De $novo)) -and -not $Clicados.Contains((Site-De $novo)) -and
+               -not $Visitados.Contains((Site-De $novo))
     if ($e.Uri -notmatch '^(https?|about|data):' -or (Bloqueado $novo) -or $sozinho) { $e.Cancel = $true; Contar; return }
     Lista-Ligada ($novo -notmatch '(^|\.)youtube\.com$')
     # Trocou de site: apaga cookies, cache e armazenamento. Todo site abre como se fosse a primeira vez.
@@ -733,11 +805,17 @@ function Iniciar {
     }
   })
 
-  # Mensagens -> app. Sites so podem pedir "contar" (anuncio removido); buscador e pesquisa so da tela inicial.
+  # Mensagens -> app. De sites so vale "contar" (anuncio removido) e link clicado com a senha da sessao.
+  # Buscador e pesquisa so da tela inicial.
   $core.add_WebMessageReceived({
     param($s, $e)
-    $m = $e.TryGetWebMessageAsString()
+    try { $m = $e.TryGetWebMessageAsString() } catch { return }   # mensagem que nao e texto: ignora
     if ($m -eq 'contar') { Contar; return }            # a protecao da pagina removeu um anuncio
+    if ($m.StartsWith("link:$($Senha):")) {             # link de verdade clicado (com a senha da sessao)
+      $url = $m.Substring($Senha.Length + 6)
+      if ($url -match '^https?://') { [void]$Clicados.Add((Site-De (Host-De $url))); $s.Navigate($url) }
+      return
+    }
     if ($e.Source -match '^https?:') { return }
     if ($m -match '^busca:(.+)$' -and $Buscas.Contains($matches[1])) { $script:Busca = $matches[1] }
     elseif ($m -match '^ir:(.+)$') { Ir-Para $matches[1] }
