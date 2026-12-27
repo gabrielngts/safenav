@@ -476,14 +476,17 @@ $Protecao = @'
     for (var i = 0; i < itens.length && i < 80; i++) { if (ehFechar(itens[i])) return true; }
     return false;
   }
-  // Janela do proprio site (escolher servidor, controles do player): varios botoes e nada de imagem, video ou link de fora.
-  // Anuncio e o contrario: tem o que vender e quase so o botao de fechar.
+  // Janela do proprio site (escolher servidor, controles do player): nada de link de fora. Se for fixa na tela, precisa
+  // tambem ter varios botoes e nenhuma imagem. Anuncio e o contrario: tem o que vender e quase so o botao de fechar.
   function ehDoSite(el, fixo) {
-    if (el.querySelector('img, picture, video, canvas')) return false;
     var fora = el.querySelectorAll('a[href], iframe');
     for (var i = 0; i < fora.length; i++) { if (deFora(fora[i].href || fora[i].src)) return false; }
-    return el.querySelectorAll('button, select, [role=button], [role=slider], [role=tab]').length >= (fixo ? 3 : 2);
+    if (!fixo) return true;
+    return !el.querySelector('img, picture, video, canvas') && el.querySelectorAll('button, select, [role=button], [role=slider], [role=tab]').length >= 3;
   }
+  // Player embutido que abre por cima da pagina: aceita tela cheia ou apareceu logo depois do seu clique
+  var ultimoClique = -9999;
+  function quadroDePlayer(f) { return f.allowFullscreen || /fullscreen/.test(f.allow) || performance.now() - ultimoClique < 3000; }
   function temCaptcha(el) {
     var f = el.tagName === 'IFRAME' ? [el] : el.querySelectorAll('iframe');
     for (var i = 0; i < f.length; i++) { try { if (confiaveis.test(new URL(f[i].src, location.href).hostname)) return true; } catch (e) {} }
@@ -517,12 +520,14 @@ $Protecao = @'
     var z = parseInt(st.zIndex, 10) || 0;
     if (el.tagName === 'A' && deFora(el.href) && (parte > 0.25 || +st.opacity < 0.1)) return true;
     if (parte > 0.01 && nomeAnuncio.test((el.getAttribute('class') || '') + ' ' + el.id)) return true;   // caixa de anuncio do player
-    if (z < 10 || parte < 0.03) return false;
+    // Dentro de player embutido para aqui: esconder caixa la quebra o menu de servidores e o proprio video
+    if (window.top !== window || z < 10 || parte < 0.03) return false;
     if (temFechar(el)) return !ehDoSite(el, st.position === 'fixed');
     if (st.position !== 'fixed') return false;
+    var f = el.tagName === 'IFRAME' ? el : el.querySelector('iframe');
+    if (f && quadroDePlayer(f)) return false;
     if (parte > 0.5 && (el.innerText || '').trim().length < 3) return true;   // fundo vazio cobrindo a tela
     if (parte > 0.25) {
-      var f = el.tagName === 'IFRAME' ? el : el.querySelector('iframe');
       var a = el.tagName === 'A' ? el : el.querySelector('a[href]');
       if ((f && deFora(f.src)) || (a && deFora(a.href))) return true;
     }
@@ -657,7 +662,10 @@ $Protecao = @'
   // invisivel que muitos sites de video poem na tela nunca sairia, e todo clique cairia nela.
   var abrirJanela = window.open;
   var falsa = new Proxy(function () {}, {
-    get: function (t, nome) { return nome === 'closed' ? false : (nome === 'then' || typeof nome === 'symbol') ? undefined : falsa; },
+    get: function (t, nome) {
+      if (nome === Symbol.toPrimitive) return function () { return 1; };   // o anuncio confere o tamanho da janela: vale 1
+      return nome === 'closed' ? false : (nome === 'then' || typeof nome === 'symbol') ? undefined : falsa;
+    },
     set: function () { return true; }, apply: function () { return falsa; }
   });
   window.open = function (url) {
@@ -670,6 +678,7 @@ $Protecao = @'
   };
   function apertar(e) {
     if (!e.isTrusted) return;
+    ultimoClique = performance.now();
     apertado = linkDe(e); apertadoHref = apertado ? hrefDe(apertado) : '';
   }
   function clicar(e) {
@@ -805,12 +814,18 @@ $Escudo.add_Paint({
   $texto = if ($Bloqueados -eq 1) { Frase '1 blocked' '1 bloqueado' '1 bloqueado' } else { "$Bloqueados " + (Frase 'blocked' 'bloqueados' 'bloqueados') }
   [Windows.Forms.TextRenderer]::DrawText($g, $texto, $FonteEscudo, (New-Object Drawing.Point(($x + $l + (px 9)), [int](($h - $FonteEscudo.Height) / 2))), $Claro)
 })
-(New-Object Windows.Forms.ToolTip).SetToolTip($Escudo,
-  (Frase 'Ads, trackers, pop-ups and redirects blocked on this page.' `
-         'Anúncios, rastreadores, pop-ups e redirecionamentos bloqueados nesta página.' `
-         'Anuncios, rastreadores, pop-ups y redirecciones bloqueados en esta página.') + "`n" +
-  (Frase 'Block list' 'Lista de bloqueio' 'Lista de bloqueo') + ": $($Bloqueio.Count.ToString('N0')) " + (Frase 'domains.' 'domínios.' 'dominios.'))
-function Contar { $script:Bloqueados++; $Escudo.Invalidate() }
+# Passar o mouse no escudo mostra os ultimos sites barrados. Se um player nao abrir, coloque o dele em $PERMITIR.
+$Barrados = New-Object Collections.ArrayList
+$DicaEscudo = New-Object Windows.Forms.ToolTip
+$DicaEscudo.AutoPopDelay = 30000
+$Escudo.add_MouseEnter({
+  $titulo = Frase 'Blocked on this page:' 'Bloqueados nesta página:' 'Bloqueados en esta página:'
+  $DicaEscudo.SetToolTip($Escudo, (@($titulo) + @($Barrados | Select-Object -Last 15)) -join "`n")
+})
+function Contar($site) {
+  $script:Bloqueados++; $Escudo.Invalidate()
+  if ($site -and -not $Barrados.Contains($site)) { [void]$Barrados.Add($site) }
+}
 
 # Aviso de VPN: so mostra se o Windows tem uma VPN conectada (de qualquer marca). Nao liga, nao desliga e nao instala nada.
 # VPN conectada aparece como uma placa de rede ligada: do tipo PPP (a VPN do proprio Windows) ou com nome conhecido.
@@ -997,7 +1012,7 @@ function Iniciar {
   Lista-Ligada $true
   $core.add_WebResourceRequested({
     param($s, $e)
-    if (Bloqueado (Host-De $e.Request.Uri)) { $e.Response = $Ambiente.CreateWebResourceResponse($null, 403, 'Bloqueado', ''); Contar }
+    if (Bloqueado (Host-De $e.Request.Uri)) { $e.Response = $Ambiente.CreateWebResourceResponse($null, 403, 'Bloqueado', ''); Contar (Host-De $e.Request.Uri) }
     elseif ($e.ResourceContext -eq 'Document') { $e.Request.Headers.SetHeader('DNT', '1'); $e.Request.Headers.SetHeader('Sec-GPC', '1') }   # nao rastreie
   })
 
@@ -1010,7 +1025,7 @@ function Iniciar {
     $novo = Host-De $e.Uri
     if ($e.IsUserInitiated -and $atual -and $novo -and (Site-De $novo) -eq (Site-De $atual) -and -not (Bloqueado $novo)) {
       Abrir $e.Uri
-    } else { Contar }
+    } else { Contar $novo }
   })
 
   # 3. So endereco web: arquivo do PC, programa externo (ms-store:, magnet:...) e site da lista sao barrados.
@@ -1028,12 +1043,12 @@ function Iniciar {
                -not $Visitados.Contains((Site-De $novo))
     # Botao do site que leva para outro site: barra no primeiro clique; se voce insistir no mesmo destino, abre
     if ($sozinho -and $e.IsUserInitiated -and (Insistiu $novo)) { $sozinho = $false; [void]$Clicados.Add((Site-De $novo)) }
-    if ($e.Uri -notmatch '^(https?|about|data):' -or (Bloqueado $novo) -or $sozinho) { $e.Cancel = $true; Contar; return }
+    if ($e.Uri -notmatch '^(https?|about|data):' -or (Bloqueado $novo) -or $sozinho) { $e.Cancel = $true; Contar $novo; return }
     Lista-Ligada ($novo -notmatch '(^|\.)youtube\.com$')
     # Trocou de site sem passar pelo Abrir (voltar, tela inicial): apaga cookies, cache e armazenamento.
     # Redirecionamento do servidor nao limpa: apagaria os cookies que ele criou no caminho.
     if (-not $limpo -and -not $e.IsRedirected -and (Site-De $novo) -ne (Site-De $atual)) { [void]$s.Profile.ClearBrowsingDataAsync() }
-    $script:Bloqueados = 0; $Escudo.Invalidate()   # pagina nova, contagem nova
+    $script:Bloqueados = 0; $Barrados.Clear(); $Escudo.Invalidate()   # pagina nova, contagem nova
   })
 
   # 4. Nada de download
