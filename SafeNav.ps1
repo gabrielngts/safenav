@@ -1,12 +1,16 @@
 # SafeNav - navegador simples para ver video sem anuncio.
 # Codigo aberto (licenca MIT): https://github.com/gabrielngts/safenav
 #
-# Como abrir: botao direito neste arquivo > "Executar com o PowerShell".
+# Como abrir: botao direito neste arquivo > "Executar com o PowerShell". Depois, use o atalho SafeNav que aparece ao lado.
 # Funciona no Windows 7 SP1, 8, 8.1, 10 e 11 (no 7 e no 8 o motor da Microsoft para na versao 109).
-# Na 1a vez ele baixa, para a pasta SafeNav-dados ao lado deste arquivo:
-#   - as DLLs oficiais do WebView2 (Microsoft, via nuget.org, hash conferido)
-#   - as listas de bloqueio (texto, HaGeZi no GitHub)
-# Nada e instalado no Windows. Para remover: apague este arquivo e a pasta SafeNav-dados.
+#
+# Tudo o que ele grava fica na pasta SafeNav-dados, ao lado deste arquivo:
+#   - webview2-*\    DLLs oficiais do WebView2 (Microsoft, via nuget.org, hash conferido)
+#   - bloqueio-*.txt lista de bloqueio (texto, HaGeZi no GitHub), atualizada a cada 3 dias
+#   - SafeNav.ico    icone do atalho
+#   - busca.txt      buscador escolhido na tela inicial
+# Historico, cookies e cache ficam numa pasta temporaria apagada ao fechar.
+# Nada e instalado no Windows. Para remover: apague este arquivo, o atalho e a pasta SafeNav-dados.
 
 # ============================== CONFIGURACAO ==============================
 $PROXY    = ''    # VPN/proxy que voce ja usa. Ex.: Cloudflare WARP em modo proxy: 'socks5://127.0.0.1:40000'
@@ -33,14 +37,15 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName System.Drawing, System.IO.Compression.FileSystem
 
-$Pasta    = Join-Path $PSScriptRoot 'SafeNav-dados'
-$Lib      = Join-Path $Pasta 'webview2-1.0.1518.46'
-$ListaArq = Join-Path $Pasta 'bloqueio-v2.txt'   # v2: com casas de aposta
-$Sessao   = Join-Path $env:TEMP ('SafeNav-' + [Guid]::NewGuid().ToString('N'))   # apagada ao fechar
-
 # SDK de jan/2023: o mais novo que conversa com o motor 109 (ultimo do Windows 7/8). Roda com .NET 4.5.
 $SdkVersao = '1.0.1518.46'
 $SdkHash   = '63020B2D569D09A2098AE1CA20DD4CC281885F794AA00FC8812C6AB52DD49618'
+
+$Pasta    = Join-Path $PSScriptRoot 'SafeNav-dados'
+$Lib      = Join-Path $Pasta "webview2-$SdkVersao"
+$ListaArq = Join-Path $Pasta 'bloqueio-v2.txt'   # v2: inclui casas de aposta
+$Sessao   = Join-Path $env:TEMP ('SafeNav-' + [Guid]::NewGuid().ToString('N'))   # perfil da sessao, apagado ao fechar
+
 $Listas = @(
   'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt',
   'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt',
@@ -123,6 +128,7 @@ try {
     $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($zip))) -replace '-', ''
     if ($hash -ne $SdkHash) { Remove-Item $zip; throw 'O arquivo baixado nao confere (hash). Nada foi usado.' }
     $tmp = "$Pasta\webview2-tmp"
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue   # sobra de uma tentativa que falhou
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)
     New-Item -ItemType Directory -Force $Lib | Out-Null
     Copy-Item "$tmp\lib\net45\Microsoft.Web.WebView2.Core.dll", "$tmp\lib\net45\Microsoft.Web.WebView2.WinForms.dll" $Lib
@@ -250,7 +256,10 @@ $Buscas = [ordered]@{
   'Brave'      = 'https://search.brave.com/search?q='
 }
 $Busca = 'DuckDuckGo'
-if (Test-Path "$Pasta\busca.txt") { $b = (Get-Content "$Pasta\busca.txt" | Select-Object -First 1); if ($Buscas.Contains("$b")) { $Busca = $b } }
+if (Test-Path "$Pasta\busca.txt") {
+  $salvo = Get-Content "$Pasta\busca.txt" | Select-Object -First 1
+  if ($Buscas.Contains("$salvo")) { $Busca = $salvo }
+}
 
 # "player.site.com.br" -> "site.com.br"; "www.site.com" -> "site.com"
 function Site-De($h) {
@@ -518,22 +527,13 @@ function Iniciar {
     if ($e.Uri -notmatch '^(https?|about|data):' -or (Bloqueado (Host-De $e.Uri))) { $e.Cancel = $true }
   })
 
-  # Mensagens da tela inicial (buscador escolhido e pesquisa). Site nenhum fala com o app: so a tela inicial.
-  $core.add_WebMessageReceived({
-    param($s, $e)
-    if ($e.Source -match '^https?:') { return }
-    $m = $e.TryGetWebMessageAsString()
-    if ($m -match '^busca:(.+)$' -and $Buscas.Contains($matches[1])) { $script:Busca = $matches[1]; Set-Content "$Pasta\busca.txt" $Busca }
-    elseif ($m -match '^ir:(.+)$') { Ir-Para $matches[1] }
-  })
-
   # 4. Nada de download
   $core.add_DownloadStarting({ param($s, $e) $e.Cancel = $true })
 
   # 5. Permissoes (notificacao, camera, microfone, local...): negadas
   $core.add_PermissionRequested({ param($s, $e) $e.State = 'Deny' })
 
-  # 6. alert "voce ganhou um premio": some. "Quer sair do site?": sai.
+  # 6. Caixas de alerta do site ("voce ganhou um premio!") nao aparecem. Em "quer sair da pagina?", sai.
   $core.add_ScriptDialogOpening({ param($s, $e) if ($e.Kind -eq 'Beforeunload') { $e.Accept() } })
 
   # 7. Botao direito so com copiar, colar, voltar e recarregar (sem "salvar como")
@@ -554,6 +554,15 @@ function Iniciar {
     } else {
       $Form.FormBorderStyle = 'Sizable'; $Form.WindowState = $Antes; $Barra.Visible = $true
     }
+  })
+
+  # Tela inicial -> app: buscador escolhido e pesquisa. Sites nao falam com o app, so a tela inicial.
+  $core.add_WebMessageReceived({
+    param($s, $e)
+    if ($e.Source -match '^https?:') { return }
+    $m = $e.TryGetWebMessageAsString()
+    if ($m -match '^busca:(.+)$' -and $Buscas.Contains($matches[1])) { $script:Busca = $matches[1]; Set-Content "$Pasta\busca.txt" $Busca }
+    elseif ($m -match '^ir:(.+)$') { Ir-Para $matches[1] }
   })
 
   # Barra de endereco e titulo acompanham a pagina

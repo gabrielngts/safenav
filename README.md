@@ -23,15 +23,18 @@ Se mudar a pasta de lugar, rode o `SafeNav.ps1` uma vez de novo para o atalho se
 
 No Windows 7, 8 e 8.1 a Microsoft parou o motor na versão 109 (2023). Por isso o SafeNav usa a biblioteca dessa época, que funciona nos sistemas antigos e nos novos. Nos antigos o motor não recebe mais atualização de segurança.
 
-## O que ele baixa (só na primeira vez)
+## O que ele baixa e grava
 
 Tudo vai para a pasta `SafeNav-dados`, ao lado do arquivo:
 
 - **WebView2**: as DLLs oficiais da Microsoft (versão 1.0.1518.46), do nuget.org, com o hash conferido.
 - **Motor WebView2**: só se faltar (Windows 7/8). O SafeNav pergunta antes, confere a assinatura da Microsoft e mostra o instalador.
-- **Lista de bloqueio**: um arquivo de texto ([HaGeZi](https://github.com/hagezi/dns-blocklists)), atualizado a cada 3 dias.
+- **Lista de bloqueio**: um arquivo de texto com anúncios, rastreadores e casas de aposta ([HaGeZi](https://github.com/hagezi/dns-blocklists)), atualizado a cada 3 dias.
+- **`SafeNav.ico`** (ícone do atalho) e **`busca.txt`** (o buscador que você escolheu).
 
-Nenhum programa de terceiro é baixado. O único `.exe` possível é o instalador oficial do motor, e só se ele faltar e você confirmar. Para remover, apague o `SafeNav.ps1` e a pasta `SafeNav-dados`.
+Histórico, cookies e cache ficam numa pasta temporária que é apagada ao fechar.
+
+Nenhum programa de terceiro é baixado. O único `.exe` possível é o instalador oficial do motor, e só se ele faltar e você confirmar. Para remover, apague o `SafeNav.ps1`, o atalho e a pasta `SafeNav-dados`.
 
 ## O que ele faz
 
@@ -63,6 +66,17 @@ $PERMITIR = @()   # domínios que nunca bloqueia
 - Login exigido pelo site não dá para pular.
 - Nenhum bloqueador pega 100% dos anúncios. Se passar algum, coloque o domínio em `$BLOQUEAR`.
 - Se um player não carregar, coloque o domínio dele em `$PERMITIR`.
+
+## Como o código está organizado
+
+O `SafeNav.ps1` é lido de cima para baixo, em blocos marcados com `# ===`:
+
+1. **Configuração**: as três opções acima. Logo abaixo, os endereços de download e o hash conferido.
+2. **Janela do Windows** e **preparar**: esconde a janela preta do PowerShell, deixa o texto nítido, baixa e confere o WebView2 e as listas.
+3. **Ícone e atalho**: desenha o ícone e cria o atalho.
+4. **Bloqueio**: a função `Bloqueado` confere cada endereço na lista.
+5. **Tela inicial** e **proteção em toda página**: o HTML da tela inicial e o script que nega notificação, desliga o WebRTC e cria o botão Isolar vídeo.
+6. **Janela** e **navegação**: a janela e a barra de cima. No fim, a função `Iniciar` liga as regras numeradas de 1 a 8 (bloqueio, pop-up, download, permissões e outras).
 
 ## Licença
 
