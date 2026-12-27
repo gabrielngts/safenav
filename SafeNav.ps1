@@ -64,6 +64,10 @@ if ($PSVersionTable.PSVersion.Major -lt 3 -or $net -lt 378389) {
   exit
 }
 
+# Arquivo baixado da internet vem marcado pelo Windows, que pergunta "Executar?" toda vez.
+# Depois que voce aceitou uma vez, tira a marca so DESTE arquivo para nao perguntar de novo.
+Unblock-File -LiteralPath $PSCommandPath -ErrorAction SilentlyContinue
+
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName System.Drawing, System.IO.Compression.FileSystem

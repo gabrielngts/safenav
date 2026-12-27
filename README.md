@@ -8,6 +8,8 @@ Navegador para Windows feito só para ver vídeo: sem anúncio, sem pop-up, sem 
 
 1. Baixe o `SafeNav.ps1` e coloque numa pasta.
 2. Botão direito no arquivo > **Executar com o PowerShell**. Na primeira vez ele baixa o que precisa (alguns segundos).
+   - Se o Windows mostrar o **aviso de segurança** (todo arquivo baixado da internet mostra), escolha **Executar uma vez** (*Run once* / *Ejecutar una vez*). Ele não volta a aparecer.
+   - Para nem ver o aviso: botão direito no `SafeNav.ps1` > **Propriedades** > marque **Desbloquear** > **OK**.
 3. Aparece o atalho **SafeNav** na pasta. Daí em diante abra por ele. Pode arrastar para a área de trabalho ou fixar na barra de tarefas.
 
 A pesquisa usa o DuckDuckGo. Na tela inicial dá para trocar para Google, Bing ou Brave, até fechar. Passe o mouse num vídeo e clique em **Isolar vídeo** para ver só o player em tela cheia.
