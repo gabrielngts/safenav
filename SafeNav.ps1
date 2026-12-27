@@ -450,17 +450,26 @@ $Protecao = @'
     for (var i = 0; i < f.length; i++) { try { if (confiaveis.test(new URL(f[i].src, location.href).hostname)) return true; } catch (e) {} }
     return false;
   }
-  // Video de anuncio ("GIF" animado): toca sozinho, mudo e em loop. O player de verdade nao e assim.
-  function videoAnuncio(v) { return v.loop && v.muted; }
+  // Video mudo e em loop ("GIF" animado) nao e o player. Sai sozinho so se o link dele leva para outro site:
+  // a previa de miniatura do proprio site (mesmo formato) fica.
+  function videoMudo(v) { return v.loop && v.muted; }
+  function gifDeAnuncio(v) { var a = v.closest('a[href]'); return videoMudo(v) && !!a && deFora(a.href); }
   function temPlayer(el) {
     var vs = el.tagName === 'VIDEO' ? [el] : el.querySelectorAll('video');
-    for (var i = 0; i < vs.length; i++) { if (!videoAnuncio(vs[i])) return true; }
+    for (var i = 0; i < vs.length; i++) { if (!videoMudo(vs[i])) return true; }
     return false;
   }
-  var nomeAnuncio = /(^|[\s_-])(ad|ads|advert|advertisement|banner|preroll|vast|sponsor|sponsored|publicidade|anuncio)([\s_-]|$)/i;
+  // Menu, cabecalho ou busca do site: tem navegacao, nunca e anuncio
+  function temNavegacao(el) {
+    if (/^(NAV|FORM|HEADER)$/.test(el.tagName) || el.querySelector('nav, form, input, [role=navigation], [role=menu]')) return true;
+    var links = el.querySelectorAll('a[href]'), meus = 0;
+    for (var i = 0; i < links.length; i++) { if (!deFora(links[i].href) && ++meus >= 3) return true; }
+    return false;
+  }
+  var nomeAnuncio = /(^|[\s_-])(ad|ads|advert|advertisement|preroll|vast|sponsor|sponsored|publicidade|anuncio)([\s_-]|$)/i;
   function ehAnuncio(el) {
     if (el.nodeType !== 1 || el === document.body || el === document.documentElement || !el.querySelector) return false;
-    if (temPlayer(el) || temCaptcha(el)) return false;
+    if (temPlayer(el) || temCaptcha(el) || temNavegacao(el)) return false;
     var st = getComputedStyle(el);
     if (st.position !== 'fixed' && st.position !== 'absolute') return false;
     if (st.display === 'none' || st.visibility === 'hidden') return false;
@@ -469,7 +478,6 @@ $Protecao = @'
     var z = parseInt(st.zIndex, 10) || 0;
     if (el.tagName === 'A' && deFora(el.href) && (parte > 0.25 || +st.opacity < 0.1)) return true;
     if (parte > 0.01 && nomeAnuncio.test((el.getAttribute('class') || '') + ' ' + el.id)) return true;   // caixa de anuncio do player
-    if (el.querySelector('video') && parte > 0.01) return true;   // so tem video de anuncio dentro
     if (z < 10 || parte < 0.03) return false;
     if (temFechar(el)) return true;
     if (st.position !== 'fixed') return false;
@@ -493,14 +501,14 @@ $Protecao = @'
   }
   function verificar(el) {
     if (noYouTube || !el.isConnected) return;
-    if (el.tagName === 'VIDEO') { if (videoAnuncio(el)) tirar(el.closest('a') || el); return; }
+    if (el.tagName === 'VIDEO') { if (gifDeAnuncio(el)) tirar(el.closest('a')); return; }
     if (ehAnuncio(el)) { tirar(el); return; }
-    if (el.querySelectorAll) {   // video de anuncio solto no meio da pagina
+    if (el.querySelectorAll) {   // GIF de anuncio solto no meio da pagina
       var vs = el.querySelectorAll('video');
-      for (var i = 0; i < vs.length; i++) { if (videoAnuncio(vs[i])) tirar(vs[i].closest('a') || vs[i]); }
+      for (var i = 0; i < vs.length; i++) { if (gifDeAnuncio(vs[i])) tirar(vs[i].closest('a')); }
     }
   }
-  // Video que comeca a tocar: se for anuncio, sai (pega tambem o que virou loop/mudo depois)
+  // Video que comeca a tocar: se for GIF de anuncio, sai (pega tambem o que virou loop/mudo depois)
   document.addEventListener('play', function (e) { if (e.target.tagName === 'VIDEO') verificar(e.target); }, true);
   // Botao de fechar achado: sobe pelas caixas acima dele procurando o pop-up
   function ehFechar(x) {
