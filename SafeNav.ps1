@@ -19,6 +19,11 @@ $PERMITIR = @()   # dominios que nunca bloqueia.   Ex.: @('meuplayer.com')
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
+# Cores do newsovie, com destaque vermelho
+function Cor($hex) { [Drawing.ColorTranslator]::FromHtml($hex) }
+$Fundo = Cor '#090D12'; $Campo = Cor '#121820'; $Linha = Cor '#1E2731'
+$Claro = Cor '#F4F2EE'; $Cinza = Cor '#9AA3AD'; $Verm  = Cor '#E5352B'
+
 # Emblema em pixel art (16 x 16): escudo vermelho com botao play. Desenhado aqui mesmo, sem arquivo de imagem.
 # Cada letra e um pixel:  . vazio   L vermelho claro   M vermelho   D vermelho escuro   K fundo   W branco   G cinza
 $Pixel = @(
@@ -46,7 +51,7 @@ function Desenhar-Icone([int]$t) {
   $base = New-Object Drawing.Bitmap(16, 16)
   for ($y = 0; $y -lt 16; $y++) { for ($x = 0; $x -lt 16; $x++) {
     $c = [string]$Pixel[$y][$x]
-    if ($c -ne '.') { $base.SetPixel($x, $y, [Drawing.ColorTranslator]::FromHtml($PixelCor[$c])) }
+    if ($c -ne '.') { $base.SetPixel($x, $y, (Cor $PixelCor[$c])) }
   } }
   $bmp = New-Object Drawing.Bitmap($t, $t)
   $g = [Drawing.Graphics]::FromImage($bmp)
@@ -64,13 +69,11 @@ function Frase($en, $pt, $es) { @($en, $pt, $es)[$Idioma] }
 # Caixa de mensagem do SafeNav: emblema, a frase no idioma do Windows e botoes Yes/No (ou OK).
 # Devolve $true para Yes/OK. -Detalhe acrescenta o erro tecnico no fim.
 function Mensagem($en, $pt, $es, $Detalhe, [switch]$Pergunta) {
-  $escuro = [Drawing.Color]::FromArgb(9, 13, 18); $claro = [Drawing.Color]::FromArgb(244, 242, 238)
-  $verm = [Drawing.Color]::FromArgb(229, 53, 43); $cinza = [Drawing.Color]::FromArgb(110, 127, 141)
   $f = New-Object Windows.Forms.Form
   $f.Text = 'SafeNav'; $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'
   $f.MaximizeBox = $false; $f.MinimizeBox = $false; $f.TopMost = $true
   $f.AutoSize = $true; $f.AutoSizeMode = 'GrowAndShrink'
-  $f.BackColor = $escuro; $f.ForeColor = $claro; $f.Font = New-Object Drawing.Font('Segoe UI', 10.5)
+  $f.BackColor = $Fundo; $f.ForeColor = $Claro; $f.Font = New-Object Drawing.Font('Segoe UI', 10.5)
   $f.Icon = [Drawing.Icon]::FromHandle((Desenhar-Icone 32).GetHicon())
 
   $tabela = New-Object Windows.Forms.TableLayoutPanel
@@ -88,9 +91,9 @@ function Mensagem($en, $pt, $es, $Detalhe, [switch]$Pergunta) {
   $img.Margin = New-Object Windows.Forms.Padding(0, 2, 16, 0)
   $direita = New-Object Windows.Forms.FlowLayoutPanel
   $direita.FlowDirection = 'TopDown'; $direita.AutoSize = $true; $direita.Margin = New-Object Windows.Forms.Padding(0)
-  $direita.Controls.Add((Texto 'SafeNav.' $claro (New-Object Drawing.Font('Segoe UI', 15, [Drawing.FontStyle]::Bold))))
-  $direita.Controls.Add((Texto (Frase $en $pt $es) $claro $null))
-  if ($Detalhe) { $direita.Controls.Add((Texto $Detalhe $cinza (New-Object Drawing.Font('Consolas', 8.5)))) }
+  $direita.Controls.Add((Texto 'SafeNav.' $Claro (New-Object Drawing.Font('Segoe UI', 15, [Drawing.FontStyle]::Bold))))
+  $direita.Controls.Add((Texto (Frase $en $pt $es) $Claro $null))
+  if ($Detalhe) { $direita.Controls.Add((Texto $Detalhe (Cor '#6E7F8D') (New-Object Drawing.Font('Consolas', 8.5)))) }
   $botoes = New-Object Windows.Forms.FlowLayoutPanel
   $botoes.AutoSize = $true; $botoes.Margin = New-Object Windows.Forms.Padding(0, 6, 0, 0)
   $nomes = if ($Pergunta) { 'Yes', 'No' } else { , 'OK' }
@@ -99,7 +102,7 @@ function Mensagem($en, $pt, $es, $Detalhe, [switch]$Pergunta) {
     $b.Text = $n; $b.DialogResult = $n; $b.Size = New-Object Drawing.Size(92, 32); $b.Cursor = 'Hand'
     $b.FlatStyle = 'Flat'; $b.FlatAppearance.BorderSize = 0; $b.ForeColor = [Drawing.Color]::White
     $b.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold)
-    $b.BackColor = if ($n -eq 'No') { [Drawing.Color]::FromArgb(30, 39, 49) } else { $verm }
+    $b.BackColor = if ($n -eq 'No') { $Linha } else { $Verm }
     $b.Margin = New-Object Windows.Forms.Padding(0, 0, 8, 0)
     $botoes.Controls.Add($b)
   }
@@ -130,7 +133,7 @@ Unblock-File -LiteralPath $PSCommandPath -ErrorAction SilentlyContinue
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-Add-Type -AssemblyName System.Drawing, System.IO.Compression.FileSystem
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 # SDK de jan/2023: o mais novo que conversa com o motor 109 (ultimo do Windows 7/8). Roda com .NET 4.5.
 $SdkVersao = '1.0.1518.46'
@@ -190,13 +193,6 @@ if ($console -ne [IntPtr]::Zero -and $classe.ToString() -ne 'ConsoleWindowClass'
 $g = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $Escala = $g.DpiX / 96; $g.Dispose()
 function px($n) { [int]($n * $Escala) }
 
-# Cores do newsovie, com destaque vermelho
-$Fundo = [Drawing.ColorTranslator]::FromHtml('#090D12')
-$Campo = [Drawing.ColorTranslator]::FromHtml('#121820')
-$Linha = [Drawing.ColorTranslator]::FromHtml('#1E2731')
-$Claro = [Drawing.ColorTranslator]::FromHtml('#F4F2EE')
-$Verm  = [Drawing.ColorTranslator]::FromHtml('#E5352B')
-
 # So uma janela do SafeNav por vez
 $primeira = $false
 $Mutex = New-Object Threading.Mutex($true, 'Local\SafeNav', [ref]$primeira)
@@ -213,7 +209,7 @@ $AvisoNome = New-Object Windows.Forms.Label
 $AvisoNome.Text = 'SafeNav.'; $AvisoNome.Dock = 'Top'; $AvisoNome.Height = px 48; $AvisoNome.TextAlign = 'BottomLeft'
 $AvisoNome.ForeColor = $Claro; $AvisoNome.Font = New-Object Drawing.Font('Segoe UI', 17, [Drawing.FontStyle]::Bold)
 $AvisoTxt = New-Object Windows.Forms.Label
-$AvisoTxt.Dock = 'Fill'; $AvisoTxt.ForeColor = [Drawing.ColorTranslator]::FromHtml('#9AA3AD')
+$AvisoTxt.Dock = 'Fill'; $AvisoTxt.ForeColor = $Cinza
 $AvisoTxt.Font = New-Object Drawing.Font('Segoe UI', 10)
 $AvisoLinha = New-Object Windows.Forms.Panel
 $AvisoLinha.Dock = 'Bottom'; $AvisoLinha.Height = px 3; $AvisoLinha.BackColor = $Verm
@@ -502,13 +498,14 @@ $Protecao = @'
       return !!h && h.slice(-meuSite.length) !== meuSite && !confiaveis.test(h);
     } catch (e) { return false; }
   }
+  function ehFechar(x) {
+    var t = (x.textContent || '').trim();
+    var nome = (x.getAttribute('class') || '') + ' ' + (x.id || '') + ' ' + (x.getAttribute('aria-label') || '');
+    return (t.length <= 12 && fecharTexto.test(t)) || /close|fechar|dismiss/i.test(nome);
+  }
   function temFechar(el) {
     var itens = el.querySelectorAll('button, a, span, div, i, svg, img');
-    for (var i = 0; i < itens.length && i < 80; i++) {
-      var t = (itens[i].textContent || '').trim();
-      var nome = (itens[i].getAttribute('class') || '') + ' ' + (itens[i].id || '') + ' ' + (itens[i].getAttribute('aria-label') || '');
-      if ((t.length <= 12 && fecharTexto.test(t)) || /close|fechar|dismiss/i.test(nome)) return true;
-    }
+    for (var i = 0; i < itens.length && i < 80; i++) { if (ehFechar(itens[i])) return true; }
     return false;
   }
   function temCaptcha(el) {
@@ -555,7 +552,7 @@ $Protecao = @'
     }
     return false;
   }
-  var noYouTube = /(^|\.)youtube\.com$/.test(location.hostname);   // la o bloqueio especifico cuida; aqui so atrapalharia
+  var ehYouTube = /(^|\.)youtube\.com$/.test(location.hostname);   // la o bloqueio especifico cuida; aqui so atrapalharia
   function tirar(el) {
     var fixo = getComputedStyle(el).position === 'fixed';
     el.remove();
@@ -566,7 +563,7 @@ $Protecao = @'
     try { chrome.webview.postMessage('contar'); } catch (e) {}
   }
   function verificar(el) {
-    if (noYouTube || !el.isConnected) return;
+    if (ehYouTube || !el.isConnected) return;
     if (el.tagName === 'VIDEO') { if (gifDeAnuncio(el)) tirar(el.closest('a')); return; }
     if (ehAnuncio(el)) { tirar(el); return; }
     if (el.querySelectorAll) {   // GIF de anuncio solto no meio da pagina
@@ -577,13 +574,8 @@ $Protecao = @'
   // Video que comeca a tocar: se for GIF de anuncio, sai (pega tambem o que virou loop/mudo depois)
   document.addEventListener('play', function (e) { if (e.target.tagName === 'VIDEO') verificar(e.target); }, true);
   // Botao de fechar achado: sobe pelas caixas acima dele procurando o pop-up
-  function ehFechar(x) {
-    var t = (x.textContent || '').trim();
-    var nome = (x.getAttribute('class') || '') + ' ' + (x.id || '') + ' ' + (x.getAttribute('aria-label') || '');
-    return (t.length <= 12 && fecharTexto.test(t)) || /close|fechar|dismiss/i.test(nome);
-  }
   function subir(x) {
-    if (noYouTube) return;
+    if (ehYouTube) return;
     for (var n = 0; x && n < 8; n++, x = x.parentElement) { if (ehAnuncio(x)) { verificar(x); return; } }
   }
   function varrer() {
@@ -612,14 +604,14 @@ $Protecao = @'
   document.addEventListener('DOMContentLoaded', varrer);
   window.addEventListener('load', function () { varrer(); setTimeout(varrer, 1000); setTimeout(varrer, 3000); });
 
-  // WebRTC desligado: ele mostra seu IP real mesmo com VPN
-  ['RTCPeerConnection', 'webkitRTCPeerConnection'].forEach(function (n) {
+  // Desligados: WebRTC (mostra seu IP real mesmo com VPN) e acesso a arquivos e pastas do PC
+  ['RTCPeerConnection', 'webkitRTCPeerConnection', 'showSaveFilePicker', 'showOpenFilePicker', 'showDirectoryPicker'].forEach(function (n) {
     try { Object.defineProperty(window, n, { value: undefined }); } catch (e) {}
   });
 
   // YouTube: o anuncio vem do mesmo servidor do video, entao a lista de bloqueio nao pega.
   // Aqui os anuncios sao tirados dos dados do player antes dele ler (como faz o uBlock Origin).
-  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+  if (ehYouTube) {
     var limpar = function (o) {
       if (o && typeof o === 'object') {
         ['adPlacements', 'playerAds', 'adSlots'].forEach(function (k) { delete o[k]; });
@@ -648,11 +640,8 @@ $Protecao = @'
     }, 250);
   }
 
-  // Nada de arquivo entrando ou saindo do PC: sem imprimir/PDF, sem acesso a arquivos e pastas, sem envio de arquivo
+  // Nada de arquivo entrando ou saindo do PC: sem imprimir/PDF, sem envio de arquivo
   window.print = function () {};
-  ['showSaveFilePicker', 'showOpenFilePicker', 'showDirectoryPicker'].forEach(function (n) {
-    try { Object.defineProperty(window, n, { value: undefined }); } catch (e) {}
-  });
   document.addEventListener('click', function (e) {
     if (e.target && e.target.closest && e.target.closest('input[type=file]')) e.preventDefault();
   }, true);
@@ -703,7 +692,7 @@ $Protecao = @'
     var videos = document.getElementsByTagName('video');
     for (var i = 0; i < videos.length; i++) {
       var r = videos[i].getBoundingClientRect();
-      if (r.width < 200 || (videos[i].loop && videos[i].muted)) continue;   // video pequeno ou de anuncio: sem botao
+      if (r.width < 200 || videoMudo(videos[i])) continue;   // video pequeno ou de anuncio: sem botao
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) continue;
       if (!botao) criarBotao();
       alvo = videos[i];
@@ -771,9 +760,6 @@ $Caixa.add_Paint({
 $Txt.add_GotFocus({ $Caixa.Invalidate() })
 $Txt.add_LostFocus({ $Caixa.Invalidate() })
 
-$Espaco = New-Object Windows.Forms.Panel   # respiro entre "Inicio" e o campo
-$Espaco.Dock = 'Left'; $Espaco.Width = px 10
-
 # Escudo do lado direito: quantas coisas foram bloqueadas nesta pagina (como nos bloqueadores de anuncio)
 $Bloqueados = 0
 $Escudo = New-Object Windows.Forms.Panel
@@ -798,9 +784,6 @@ $Escudo.add_Paint({
   (Frase 'Block list' 'Lista de bloqueio' 'Lista de bloqueo') + ": $($Bloqueio.Count.ToString('N0')) " + (Frase 'domains.' 'domínios.' 'dominios.'))
 function Contar { $script:Bloqueados++; $Escudo.Invalidate() }
 
-$Espaco2 = New-Object Windows.Forms.Panel   # respiro entre o campo e o escudo
-$Espaco2.Dock = 'Right'; $Espaco2.Width = px 6
-
 # Botao VPN: liga e desliga o Cloudflare WARP (VPN gratis, sem limite de dados), se estiver instalado.
 # O SafeNav nao instala nem embute VPN: so aperta o botao do app oficial (warp-cli). Vale para o PC inteiro.
 $WarpCli = Join-Path $env:ProgramFiles 'Cloudflare\Cloudflare WARP\warp-cli.exe'
@@ -818,7 +801,7 @@ function Mostrar-Vpn($texto) {
   $BtnVpn.Text = $texto
   $ligada = $texto -eq 'VPN  ON'
   $BtnVpn.BackColor = if ($ligada) { $Verm } else { $Linha }
-  $BtnVpn.ForeColor = if ($ligada) { [Drawing.Color]::White } else { [Drawing.ColorTranslator]::FromHtml('#9AA3AD') }
+  $BtnVpn.ForeColor = if ($ligada) { [Drawing.Color]::White } else { $Cinza }
 }
 (New-Object Windows.Forms.ToolTip).SetToolTip($BtnVpn,
   (Frase 'Free VPN (Cloudflare WARP). Changes your IP for the whole PC.' `
@@ -851,11 +834,11 @@ $BtnVpn.add_Click({
 })
 Mostrar-Vpn
 
-$Espaco3 = New-Object Windows.Forms.Panel   # respiro entre o escudo e o botao VPN
-$Espaco3.Dock = 'Right'; $Espaco3.Width = px 8
+# Respiro entre os itens da barra
+function Espaco($lado, $largura) { New-Object Windows.Forms.Panel -Property @{ Dock = $lado; Width = (px $largura) } }
 
 # Ordem do Dock: o ultimo adicionado fica mais na borda
-$Barra.Controls.AddRange(@($Caixa, $Espaco2, $Escudo, $Espaco3, $BtnVpn, $Espaco, $BtnInicio, $Logo))
+$Barra.Controls.AddRange(@($Caixa, (Espaco 'Right' 6), $Escudo, (Espaco 'Right' 8), $BtnVpn, (Espaco 'Left' 10), $BtnInicio, $Logo))
 
 $Web = New-Object Microsoft.Web.WebView2.WinForms.WebView2
 $Web.Dock = 'Fill'
