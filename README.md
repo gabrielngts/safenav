@@ -2,7 +2,7 @@
 
 Navegador para Windows feito só para ver vídeo: sem anúncio, sem pop-up, sem download e sem histórico.
 
-É um arquivo só, [`SafeNav.ps1`](SafeNav.ps1), com o código aberto.
+É um arquivo só, [`SafeNav.ps1`](SafeNav.ps1), com o código aberto. Ele é dividido em 12 partes, com um mapa no topo.
 
 ## Como usar
 
@@ -17,6 +17,7 @@ Funciona no Windows 10 e 11. No 7 SP1, 8 e 8.1 também abre, mas o motor parou e
 ## O que ele faz
 
 - **Bloqueia** anúncio, rastreador e casa de aposta (cerca de 490 mil domínios, listas [HaGeZi](https://github.com/hagezi/dns-blocklists)).
+- **Tira** o vídeo de anúncio antes do filme e os banners em GIF ou vídeo.
 - **Não abre pop-up** nem deixa o site jogar você para outra página.
 - **Não baixa nem envia arquivo.**
 - **Não guarda nada seu.** Cookies e cache somem a cada troca de site, e o resto ao fechar.
